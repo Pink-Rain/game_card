@@ -11,7 +11,7 @@ import { DECKS } from '../moteur/types.ts';
 import type { Deck, Modele, MotCle, Mouvement } from '../moteur/types.ts';
 import type { VuePion } from '../moteur/vue.ts';
 import {
-  cleFamilles, dosSvg, ENCRE, gemme, grille, iconeMotCle, installerDessins, lisereRarete, medaillonAttaque, medaillonVie, MOTS_CLES, OR_CLAIR, ornement,
+  ajouterDecor, cleFamilles, dosSvg, ENCRE, gemme, grille, iconeMotCle, installerDessins, lisereRarete, medaillonAttaque, medaillonVie, MOTS_CLES, OR_CLAIR, ornement,
   PARCHEMIN, PARCHEMIN_CLAIR, PARCHEMIN_FONCE, pastille, piece, ROUGE, sceau, SEPIA, svg, VERT,
 } from './dessin.ts';
 import type { Famille } from './dessin.ts';
@@ -227,29 +227,66 @@ function bandeNiveaux(f: Fiche, o: OptionsCarte): string {
   return s;
 }
 
-function dessinCarte(f: Fiche, o: OptionsCarte): string {
-  const familles = famillesCadre(f), cle = cleFamilles(familles), premiere = familles[0]!;
+/**
+ * Décor fixe d'une carte : tout ce qui ne dépend que de ses couleurs, de son gabarit (pion, sort ou bâtiment) et de sa
+ * rareté. Il est dessiné une seule fois par combinaison, rangé avec les dégradés communs, puis chaque carte qui le
+ * partage le reprend par un simple renvoi (`<use>`) au lieu de le redessiner. Hors navigateur, il est écrit en entier.
+ */
+function decor(id: string, dessin: () => string): string {
+  if (typeof document === 'undefined') return dessin();
+  if (!document.getElementById(id)) ajouterDecor(id, dessin());
+  return `<use href="#${id}"/>`;
+}
+
+/** Empreinte courte d'un dessin, pour nommer un décor partagé d'après ce qu'il contient. */
+function empreinte(texte: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < texte.length; i++) h = Math.imul(h ^ texte.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+/** Décor nommé d'après son propre dessin : deux cartes qui ont la même grille de déplacement partagent la même. */
+const decorPartage = (prefixe: string, dessin: string) => decor(`${prefixe}-${empreinte(dessin)}`, () => dessin);
+
+type Gabarit = 'sort' | 'grilles' | 'plein';
+
+/** Cadre, parchemin, cartouche du nom, gemme de rareté et zone d'illustration du gabarit. */
+function dessinFond(cle: string, premiere: Famille, gabarit: Gabarit, rarete: string): string {
   let s = `<rect width="320" height="448" rx="15" fill="url(#e-cadre-${cle})"/><rect x="3.5" y="3.5" width="313" height="441" rx="12" fill="none" stroke="#fff" stroke-opacity=".15"/>`;
   s += `<rect x="10" y="10" width="300" height="428" rx="6" fill="${PARCHEMIN}"/><rect x="10" y="10" width="300" height="428" rx="6" fill="url(#e-vig)"/>`;
   s += `<rect x="15" y="15" width="290" height="418" fill="none" stroke="${SEPIA}" stroke-width=".9"/><rect x="18.5" y="18.5" width="283" height="411" fill="none" stroke="${SEPIA}" stroke-width=".4"/>`
     + ornement(15, 15, 1, 1, SEPIA) + ornement(305, 15, -1, 1, SEPIA) + ornement(15, 433, 1, -1, SEPIA) + ornement(305, 433, -1, -1, SEPIA);
   s += `<path d="M64 22 H268 L280 35 L268 48 H64 L52 35Z" fill="url(#e-cartouche-${cle})" stroke="${ENCRE}" stroke-width="1.2"/><path d="M67 25 H266 L275 35 L266 45 H67 L58 35Z" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width=".6"/>`;
-  s += gemme(282, 60, f.rarete);
-  const blesse = f.pvMax !== undefined && typeof f.pv === 'number' && f.pv < f.pvMax;
-  const vie = f.pv !== null ? `<g data-info="Points de vie${f.pvMax !== undefined ? ` (maximum ${f.pvMax})` : ''} : à 0, ${f.categorie === 'Bâtiment' ? 'le bâtiment est détruit' : 'le pion est éliminé'}.">${medaillonVie(286, 425, 19.5, echapper(String(f.pv)), blesse ? '#e8b4a8' : undefined)}</g>` : '';
-  if (f.categorie === 'Sort') {
+  s += gemme(282, 60, rarete);
+  if (gabarit === 'sort') {
     s += illustration('M24 230 V128 Q24 74 160 74 Q296 74 296 128 V230Z', cle, `e-hachures-${premiere}`)
       + `<path d="M120 238 h80" stroke="${SEPIA}" stroke-width=".6"/><path d="M160 234 l4 4 -4 4 -4 -4z" fill="${SEPIA}"/>`;
-  } else if (f.deplacement && f.portee) {
-    const dep = motif(f.deplacement), por = motif(f.portee);
+  } else if (gabarit === 'grilles') {
     s += illustration('M24 74 H296 V190 H24Z', cle, `e-hachures-${premiere}`);
     s += `<rect x="24" y="196" width="272" height="100" fill="${PARCHEMIN_FONCE}" opacity=".7"/><path d="M24 296 V196 H296" fill="none" stroke="#8a744c"/><path d="M24 296 H296 V196" fill="none" stroke="#f3ead3"/><line x1="160" y1="203" x2="160" y2="290" stroke="${SEPIA}" stroke-width=".5"/>`;
+  } else {
+    s += illustration('M24 74 H296 V178 H24Z', cle, `e-pierres-${premiere}`);
+  }
+  return s;
+}
+
+function dessinCarte(f: Fiche, o: OptionsCarte): string {
+  const familles = famillesCadre(f), cle = cleFamilles(familles), premiere = familles[0]!;
+  const gabarit: Gabarit = f.categorie === 'Sort' ? 'sort' : f.deplacement && f.portee ? 'grilles' : 'plein';
+  const rarete = classeSimple(f.rarete) || 'aucune';
+  // Le décor fixe, partagé avec toutes les cartes de même couleur, même gabarit et même rareté.
+  let s = decor(`fond-${cle}-${gabarit}-${rarete}`, () => dessinFond(cle, premiere, gabarit, f.rarete));
+  const blesse = f.pvMax !== undefined && typeof f.pv === 'number' && f.pv < f.pvMax;
+  const vie = f.pv !== null ? `<g data-info="Points de vie${f.pvMax !== undefined ? ` (maximum ${f.pvMax})` : ''} : à 0, ${f.categorie === 'Bâtiment' ? 'le bâtiment est détruit' : 'le pion est éliminé'}.">${medaillonVie(286, 425, 19.5, echapper(String(f.pv)), blesse ? '#e8b4a8' : undefined)}</g>` : '';
+  // Ce qui change d'une carte à l'autre (ou au cours de la partie) reste dessiné carte par carte.
+  if (gabarit === 'grilles') {
+    const dep = motif(f.deplacement!), por = motif(f.portee!);
     s += `<text x="92" y="207" text-anchor="middle" style="${TITRE}font-size:11.5px;letter-spacing:.8px;fill:#4a3826">Déplacement <tspan style="${TEXTE}font-weight:700;font-size:14px;fill:${VERT}">${dep.nombre}</tspan></text><text x="228" y="207" text-anchor="middle" style="${TITRE}font-size:11.5px;letter-spacing:.8px;fill:#4a3826">Portée <tspan style="${TEXTE}font-weight:700;font-size:14px;fill:${ROUGE}">${por.nombre}</tspan></text>`;
-    s += `<g data-info="Déplacement : ${notation(f.deplacement)} (H V = horizontal et vertical, D = diagonale, L = saut du cavalier).">${grille(57, 219, 10, dep.marquee, VERT, dep.fleches)}</g><g data-info="Portée : ${notation(f.portee)} (${f.portee?.saut ? 'saut du cavalier, par-dessus les pions' : "la ligne de tir s'arrête au premier pion"}).">${grille(193, 219, 10, por.marquee, ROUGE, por.fleches)}</g>`;
+    s += `<g data-info="Déplacement : ${notation(f.deplacement!)} (H V = horizontal et vertical, D = diagonale, L = saut du cavalier).">${decorPartage('grille', grille(57, 219, 10, dep.marquee, VERT, dep.fleches))}</g><g data-info="Portée : ${notation(f.portee!)} (${f.portee?.saut ? 'saut du cavalier, par-dessus les pions' : "la ligne de tir s'arrête au premier pion"}).">${decorPartage('grille', grille(193, 219, 10, por.marquee, ROUGE, por.fleches))}</g>`;
     const couleurAtk = f.ecartAtk ? (f.ecartAtk > 0 ? OR_CLAIR : '#c9a196') : undefined;
     s += `<g data-info="Attaque : dégâts infligés par chaque attaque.">${medaillonAttaque(34, 425, 19.5, echapper(String(f.atk)), true, couleurAtk)}</g>${vie}`;
-  } else {
-    s += illustration('M24 74 H296 V178 H24Z', cle, `e-pierres-${premiere}`) + (f.coutAmelioration ? bandeNiveaux(f, o) : '') + vie;
+  } else if (gabarit === 'plein') {
+    s += (f.coutAmelioration ? bandeNiveaux(f, o) : '') + vie;
   }
   let rang = 0;
   for (const d of DECKS) {
@@ -257,7 +294,8 @@ function dessinCarte(f: Fiche, o: OptionsCarte): string {
     if (n !== undefined) s += `<g data-info="${n} faveur${n === 1 ? '' : 's'} ${NOMS_DECKS[d]}.">${sceau(30, 32 + rang++ * 36, 16, d, n)}</g>`;
   }
   if (f.coutDollars) s += `<g data-info="${f.coutDollars} PO (Pièces d'Or).">${piece(30, 32 + rang * 36, 16, f.coutDollars)}</g>`;
-  s += lisereRarete(f.rarete);
+  // Le liseré de rareté passe par-dessus les coûts, comme avant : il a son propre décor partagé.
+  if (lisereRarete(f.rarete)) s += decor(`lisere-${rarete}`, () => lisereRarete(f.rarete));
   return svg('0 0 320 448', s, 'dessin-carte');
 }
 

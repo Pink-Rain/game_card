@@ -23,3 +23,61 @@ npm run dev
 git fetch https://github.com/Juliancoline/Eraser claude/loving-cori-g1f42w
 git merge FETCH_HEAD
 ```
+
+## Ce qui a changé ici : le jeu va plus vite
+
+Ces changements n'existent que dans ce dépôt. Le dépôt de Julian n'a pas bougé. Les cartes, les règles et le dessin sont les mêmes au pixel près : on a seulement changé la manière dont l'écran se fabrique.
+
+### 1. On ne jette plus tout l'écran à chaque clic
+
+**Avant.** Imagine un grand tableau avec plein de dessins dessus : le plateau, les pions, tes cartes. Chaque fois que tu faisais quelque chose, même tout petit comme bouger un pion d'une case, le jeu effaçait **tout** le tableau et redessinait **tout**, même ce qui n'avait pas bougé. C'est comme ranger ta chambre en jetant tous tes jouets par la fenêtre, puis en les remettant un par un à leur place.
+
+Ça posait trois soucis :
+
+- c'était du travail pour rien, donc l'ordinateur se fatiguait ;
+- une carte que tu regardais (levée sous ta souris) était jetée et remplacée par une autre toute neuve, posée au même endroit ;
+- un pion en train de glisser pouvait être remplacé en plein mouvement.
+
+**Maintenant.** Le jeu regarde ce qui a changé et ne touche **qu'à ça**. Le pion qui bouge, bouge ; tout le reste ne bouge pas. Chaque carte de ta main et chaque pion a une **étiquette avec son nom**. Le jeu s'en sert pour reconnaître « c'est la même carte qu'avant, je la garde ». Seules les nouvelles cartes sont fabriquées.
+
+Pourquoi : c'est plus doux pour l'ordinateur. Les cartes ne clignotent plus et ne « sautent » plus. Une carte levée sous la souris reste levée, et les animations ne sont plus coupées.
+
+Fichiers :
+
+- `src/interface/morph.ts` (nouveau) : le « comparateur », qui met l'ancien écran à jour pour qu'il ressemble au nouveau en changeant le moins de choses possible ;
+- `src/interface/main.ts` : l'écran de partie se sert du comparateur, les cartes de la main portent leur étiquette (`data-morph`), et les animations d'entrée ne se rejouent que pour ce qui est vraiment nouveau.
+
+### 2. Le fond des cartes est dessiné une seule fois
+
+**Avant.** Chaque carte se dessinait entière, toute seule : le cadre, le parchemin, les bordures, les ornements, la gemme de rareté. Si tu avais trois cartes de Khim Tay, le même cadre violet était dessiné trois fois, trait par trait. C'est comme recopier trois fois le même coloriage à la main.
+
+**Maintenant.** Le jeu dessine le fond une seule fois pour chaque sorte de carte (par exemple « cadre Khim Tay, sort, commun »), le range dans un tiroir, puis le **tamponne** sur chaque carte qui en a besoin. Il fait pareil pour les petites grilles « Déplacement » et « Portée ». Seul ce qui change d'une carte à l'autre se dessine à chaque fois : le nom, le texte, les coûts, l'attaque et les PV.
+
+Pourquoi : une carte compte maintenant beaucoup moins de petits morceaux. Le navigateur a moins à construire et moins à comparer.
+
+Fichiers :
+
+- `src/interface/carte.ts` : le fond de chaque carte et les grilles deviennent des « tampons » (`<use href="#…">` en SVG) ;
+- `src/interface/dessin.ts` : la fonction `ajouterDecor` range un tampon dans le tiroir, et les dessins reçoivent un nom fixe. Avant, ils recevaient un numéro qui changeait à chaque fois, et le jeu les croyait nouveaux.
+
+### Ce qu'on a mesuré
+
+On a fait jouer au jeu la même partie de 150 actions, avec le même hasard, une fois avec l'ancien code et une fois avec le nouveau (3 essais chacun) :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Temps total des clics | ≈ 4,5 s | ≈ 3,9 s (−15 %) |
+| Éléments fabriqués | 258 167 | 44 958 (−83 %) |
+| Morceaux dans une carte | 52 | 14 |
+| Cartes de la main refaites à neuf | 516 | 100 |
+
+Honnêtement, les clics sont un peu plus rapides, sans miracle. Le vrai gain est ailleurs : l'écran reste calme, ce que tu regardes n'est plus remplacé, et l'ordinateur fabrique cinq fois moins de choses.
+
+Vérifié aussi :
+
+- les 226 cartes ont été dessinées avec l'ancien et le nouveau code et comparées image par image : elles sont identiques ;
+- les 681 tests du jeu passent (`npm run verifier`) ;
+- les gestes à la souris ont été rejoués et marchent : soulever une carte, la poser sur le plateau, glisser un pion ;
+- une partie en ligne à deux navigateurs a duré 24 tours, sans erreur.
+
+Seul l'écran de partie utilise le comparateur. Le menu, le salon et les autres écrans se fabriquent encore d'un coup, car ils changent rarement.

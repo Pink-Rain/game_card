@@ -21,6 +21,7 @@ import type { Bilan } from '../moteur/bilan.ts';
 import { optionsSauvegardees, REGLES_PAR_DEFAUT } from '../moteur/regles.ts';
 import { ajusterTextes, carteHtml, dosHtml, echapper, famillesCadre, ficheModele, fichePion, THEMES } from './carte.ts';
 import { animerChangements, prendreInstantane } from './animations.ts';
+import { remplacerContenu } from './morph.ts';
 import type { Instantane } from './animations.ts';
 import { iconeDivinite, iconeQuete, iconeRessource, imageDeFond, installerDessins, jetonBatiment, jetonPion, pastille, PARCHEMIN_CLAIR, plateauSvg } from './dessin.ts';
 import { allerA, apresRenduEcran, clicEcran, rendreEcran, rendreFinDePartie, rendreLivret, rendrePanneauOptions, rendreSalon, saisieEcran } from './ecrans.ts';
@@ -943,7 +944,8 @@ function rendre(): void {
   const bas: IdJoueur = session.joueur ?? 0;
   pointDeVueRendu = session.joueur;
   const monTour = !v.resultat && session.joueur !== null && (v.decision ? v.decision.joueur : v.joueurActif) === session.joueur;
-  app.innerHTML = `
+  // L'écran de partie n'est pas reconstruit : seuls les éléments qui ont changé sont mis à jour (morph.ts).
+  remplacerContenu(app, `
     <div class="partie${monTour ? ' mon-tour' : ''}${bacPose ? ' pose-bac' : ''}">
       <header class="barre-adverse">${rendreJoueur(v, autre(bas))}${rendreEtat(v)}${rendreOutils(v)}</header>
       ${rendreMainAdverse(v, autre(bas))}
@@ -955,7 +957,7 @@ function rendre(): void {
     ${rendreBacASable(v)}
     ${rendreSurcouche(v)}
     ${rendreBandeau(v)}
-    ${rendrePanneau(v)}`;
+    ${rendrePanneau(v)}`, { classesGardees: ['deja-la'] });
   apresRendu();
 }
 
@@ -1636,7 +1638,7 @@ function rendreDetail(v: Vue): string {
     }
   }
   return `<section class="fente-carte${carte ? ' pleine' : ''}">
-    <div class="fente">${carte || '<div class="fente-vide"><span>Carte sélectionnée</span><small>Survolez ou cliquez un pion ou un bâtiment pour lire sa carte.</small></div>'}<div class="fente-apercu"></div></div>
+    <div class="fente">${carte || '<div class="fente-vide"><span>Carte sélectionnée</span><small>Survolez ou cliquez un pion ou un bâtiment pour lire sa carte.</small></div>'}<div class="fente-apercu" data-garder></div></div>
     ${sous ? `<div class="sous-carte">${sous}</div>` : ''}</section>`;
 }
 
@@ -1826,7 +1828,7 @@ function rendreMain(v: Vue): string {
     if (e && m && jouable(e, moi, c, m)) classes.push('jouable');
     if (selection?.type === 'carte' && selection.uid === c.uid) classes.push('selection');
     if (aDefausser.has(c.uid)) classes.push('marquee');
-    return `<div class="place-main" style="--a:${(r * pas).toFixed(2)}deg;--y:${(r * r * 0.07).toFixed(2)}rem;z-index:${i + 1}">${carteDe(c, { action, classes, largeur: '8.6rem' })}</div>`;
+    return `<div class="place-main" data-morph="${c.uid}" style="--a:${(r * pas).toFixed(2)}deg;--y:${(r * r * 0.07).toFixed(2)}rem;z-index:${i + 1}">${carteDe(c, { action, classes, largeur: '8.6rem' })}</div>`;
   }).join('');
   // Une carte choisie pour être posée : la main s'abaisse et ne s'agrandit plus, pour laisser tout le plateau libre.
   const pose = selection?.type === 'carte' && !defausse;
@@ -2200,6 +2202,9 @@ function montrerSurvol(uid: string): void {
   }
 }
 
+/** État de la partie pour lequel l'aperçu affiché a été dessiné. */
+let apercuDe: Message | null = null;
+
 /** Au survol d'un pion ou d'un bâtiment, sa carte s'affiche à gauche, par-dessus la carte sélectionnée. */
 function montrerApercu(el: HTMLElement): void {
   const v = message?.vue;
@@ -2207,7 +2212,9 @@ function montrerApercu(el: HTMLElement): void {
   if (!v || !fente) return;
   const cle = el.dataset.uid ?? el.dataset.apercu ?? '';
   if (selection && selection.type !== 'carte' && selection.uid === cle) return cacherApercu();
-  if (fente.dataset.pour === cle) return;
+  // Déjà affichée pour ce pion et cet état de la partie : rien à refaire (le survol se répète sur chaque partie du jeton).
+  if (fente.dataset.pour === cle && apercuDe === message) return;
+  apercuDe = message;
   let html = '';
   if (el.classList.contains('pion')) {
     const p = v.pions.find((q) => q.uid === el.dataset.uid);
@@ -2221,7 +2228,8 @@ function montrerApercu(el: HTMLElement): void {
     }
   }
   if (!html) return cacherApercu();
-  fente.innerHTML = html;
+  // Même mise à jour que l'écran : survoler un autre pion change la carte affichée sans la refaire.
+  remplacerContenu(fente, html);
   fente.dataset.pour = cle;
   ajusterTextes(fente);
   fente.classList.add('visible');
@@ -3124,17 +3132,33 @@ const ENTREES: [string, (el: HTMLElement) => string][] = [
   ['.main-joueur .eventail', (el) => (el.parentElement?.classList.contains('pose') ? 'pose' : 'repos')],
 ];
 let dejaLa = new Set<string>();
+/** Clé de chaque élément animé au rendu précédent : l'écran garde ses éléments d'un rendu à l'autre (morph.ts). */
+let clesPrecedentes = new WeakMap<HTMLElement, string>();
 
 function calmerEntrees(): void {
   const vus = new Set<string>();
+  const cles = new WeakMap<HTMLElement, string>();
   ENTREES.forEach(([selecteur, cle], i) => {
     for (const el of app.querySelectorAll<HTMLElement>(selecteur)) {
       const k = `${i}|${el.classList[0]}|${cle(el)}`;
-      if (dejaLa.has(k)) el.classList.add('deja-la');
+      const avant = clesPrecedentes.get(el);
+      // Élément gardé, avec la même clé : on n'y touche pas (son animation d'entrée, si elle court encore, finit).
+      if (avant === k) { /* rien */ }
+      // Clé déjà vue au rendu précédent (sur cet élément ou un autre) : pas d'animation d'entrée.
+      else if (dejaLa.has(k)) el.classList.add('deja-la');
+      // Élément gardé mais qui montre autre chose (nouvelle carte sélectionnée, nouvelle surcouche) : il entre de nouveau.
+      else if (avant !== undefined) {
+        el.classList.remove('deja-la');
+        el.style.animation = 'none';
+        void el.offsetWidth;
+        el.style.animation = '';
+      }
       vus.add(k);
+      cles.set(el, k);
     }
   });
   dejaLa = vus;
+  clesPrecedentes = cles;
 }
 
 /** Après chaque rendu : animations d'entrée calmées, textes des cartes ajustés, survol en cours retracé, chrono remis à l'heure. */
@@ -3151,6 +3175,7 @@ function apresRendu(): void {
   const sous = app.querySelector<HTMLElement>('.pion:hover, [data-apercu]:hover');
   if (s && app.querySelector(`.pion[data-uid="${s}"]:hover`)) montrerSurvol(s);
   if (sous) montrerApercu(sous);
+  else cacherApercu();
   if (glisse?.actif) reprendreGlisse(glisse);
   else prevision.classList.remove('visible');
   const ligne = glisse?.actif ? null : app.querySelector<HTMLElement>('.journal p[data-ligne]:hover');

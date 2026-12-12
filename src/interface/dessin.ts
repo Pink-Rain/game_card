@@ -36,9 +36,12 @@ const TITRE = "font-family:'IM Fell English SC',serif;";
 const TEXTE = "font-family:'EB Garamond',serif;";
 const n2 = (v: number) => Number(v.toFixed(2));
 
-let compteur = 0;
-/** Identifiant unique pour un masque ou une découpe propre à un dessin. */
-const idUnique = (prefixe: string) => `${prefixe}${++compteur}`;
+/**
+ * Identifiant d'un masque ou d'une découpe, tiré de ce qu'il dessine : le même dessin garde le même identifiant d'un
+ * rendu à l'autre. L'écran ne le reconstruit donc pas à chaque action (voir morph.ts), et deux dessins identiques
+ * peuvent partager le leur sans risque.
+ */
+const idStable = (prefixe: string, ...valeurs: (string | number)[]) => `${prefixe}-${valeurs.join('-').replace(/[^\w-]/g, '_')}`;
 
 // ---------------------------------------------------------------- dégradés communs
 
@@ -106,6 +109,20 @@ export function installerDessins(): void {
   const racine = document.documentElement.style;
   racine.setProperty('--grain-parchemin', grain(200, [82, 56, 26], 0.3, 11));
   racine.setProperty('--grain-sombre', grain(160, [255, 242, 217], 0.07, 23));
+}
+
+/**
+ * Range un décor partagé (fond d'une carte, liseré de rareté…) avec les dégradés communs, sous l'identifiant `id`.
+ * Les cartes le reprennent ensuite par `<use href="#id"/>` : le navigateur ne le garde qu'une fois en mémoire.
+ */
+export function ajouterDecor(id: string, contenu: string): void {
+  installerDessins();
+  const defs = document.querySelector('#dessins-eraser defs');
+  if (!defs) return;
+  const modele = document.createElement('template');
+  modele.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg"><g id="${id}">${contenu}</g></svg>`;
+  const g = modele.content.querySelector('g');
+  if (g) defs.append(g);
 }
 
 /** Grain du papier : une tuile de bruit fabriquée une fois (un filtre par carte coûterait cher à chaque rendu). */
@@ -357,7 +374,7 @@ export function grille(x: number, y: number, c: number, marquee: (dx: number, dy
 
 /** Le mot ERASER, dont une lettre est à demi effacée. `x`, `y` : centre et ligne de base ; `taille` en unités du dessin. */
 export function logo(x: number, y: number, taille: number, couleur: string, sousTitre = false): string {
-  const k = taille / 48, id = idUnique('e-logo');
+  const k = taille / 48, id = idStable('e-logo', x, y, taille);
   return `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="${x - 400}" y="${y - 120}" width="800" height="200"><rect x="${x - 400}" y="${y - 120}" width="800" height="200" fill="#fff"/><g transform="translate(${x} ${y}) scale(${n2(k)}) translate(-160 -88)"><path d="M114 72 Q125 63 138 68 Q147 74 143 84 Q130 92 118 86 Q109 80 114 72Z" fill="#555"/><path d="M120 76 Q128 72 135 75 Q138 79 134 82 Q127 84 121 81Z" fill="#111"/></g></mask></defs>`
     + `<text x="${x}" y="${y}" text-anchor="middle" mask="url(#${id})" style="${TITRE}font-size:${taille}px;letter-spacing:${n2(5 * k)}px;fill:${couleur}">ERASER</text>`
     + (sousTitre ? `<g transform="translate(${x} ${y}) scale(${n2(k)}) translate(-160 -88)"><path d="M120 102 q3 -3 6 0 q-3 3 -6 0Z M133 106 q2 -2 5 0 q-2 3 -5 0Z M145 101 q2 -2 4 0 q-2 2 -4 0Z" fill="#b9a57c"/><line x1="80" y1="112" x2="240" y2="112" stroke="${couleur === PARCHEMIN || couleur === PARCHEMIN_CLAIR ? OR : SEPIA}" stroke-width=".8"/><text x="160" y="130" text-anchor="middle" style="${TEXTE}font-style:italic;font-size:16px;fill:${couleur === PARCHEMIN || couleur === PARCHEMIN_CLAIR ? OR : SEPIA}">game card</text></g>` : '');
@@ -505,7 +522,7 @@ export function plateauSvg(): string {
 /** Dos d'une carte (320 × 448) : fond à la couleur de la divinité, médaillon de parchemin et son icône, nom, logo. */
 export function dosSvg(famille: Famille, nom: string): string {
   const d = TEINTES[famille === 'neutre' ? 'universelles' : famille], P = PARCHEMIN;
-  const decoupe = idUnique('e-dos');
+  const decoupe = 'e-dos-decoupe';
   let s = `<defs><clipPath id="${decoupe}"><rect width="320" height="448" rx="15"/></clipPath></defs><g clip-path="url(#${decoupe})"><rect width="320" height="448" fill="${d.base}"/><rect width="320" height="448" fill="url(#e-vig-dos)"/></g>`;
   s += `<rect x="14" y="14" width="292" height="420" rx="6" fill="none" stroke="${P}" stroke-opacity=".85" stroke-width="1.2"/><rect x="19" y="19" width="282" height="410" rx="4" fill="none" stroke="${P}" stroke-opacity=".5" stroke-width=".6"/>`
     + ornement(14, 14, 1.25, 1.25, P, 1.1) + ornement(306, 14, -1.25, 1.25, P, 1.1) + ornement(14, 434, 1.25, -1.25, P, 1.1) + ornement(306, 434, -1.25, -1.25, P, 1.1);
