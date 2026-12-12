@@ -1,0 +1,44 @@
+# Construit la page du jeu (npm run build → dist/) et la publie sur GitHub Pages.
+# GitHub Pages ne sert que des fichiers statiques : le menu, la bibliothèque de cartes,
+# les règles, les options et « Jouer seul (test) » marchent ; les parties en ligne
+# (créer / rejoindre) ont besoin du serveur Node et ne marchent pas ici.
+name: Publier sur GitHub Pages
+
+on:
+  push:
+    branches: [main, claude/nice-gauss-amfvjr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  publier:
+    needs: construire
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v4
