@@ -1,0 +1,115 @@
+[
+  {
+    "id": "jeton-araignee",
+    "nom": "Araignée",
+    "deck": "Khim Tay",
+    "atk": 1,
+    "pv": 1,
+    "deplacement": "4 H V",
+    "portee": "1 H V",
+    "types": [
+      "Créature"
+    ],
+    "invoque_par": [
+      "Chevaucheur d'araignée",
+      "Mage de la Mort",
+      "Toile",
+      "Nid d'araignées",
+      "Couvée",
+      "Lila, l'enfant perdue"
+    ],
+    "mots_cles": []
+  },
+  {
+    "id": "jeton-goule",
+    "nom": "Zal'Dry",
+    "deck": "Héra",
+    "atk": 2,
+    "pv": 1,
+    "deplacement": "2 H V",
+    "portee": "1 H V",
+    "types": [
+      "Corrompu"
+    ],
+    "invoque_par": [
+      "Renfort Zal'Dry",
+      "Terreur",
+      "Ba'Hal, lieutenant Zal'Dry",
+      "Za'Lelelele"
+    ],
+    "mots_cles": []
+  },
+  {
+    "id": "jeton-engeance",
+    "nom": "Être du néant",
+    "deck": "Héra",
+    "atk": 4,
+    "pv": 3,
+    "deplacement": "2 H V",
+    "portee": "1 H V",
+    "types": [
+      "Corrompu",
+      "Bête"
+    ],
+    "invoque_par": [
+      "Portail de Morgul"
+    ],
+    "mots_cles": [
+      "Vol",
+      "Bouclier"
+    ]
+  },
+  {
+    "id": "jeton-arbre-gardien",
+    "nom": "Arbre",
+    "deck": "Filitus",
+    "atk": 0,
+    "pv": 5,
+    "deplacement": "0",
+    "portee": 0,
+    "types": [
+      "Pion bâtiment"
+    ],
+    "invoque_par": [
+      "Chevalier (Filitus)",
+      "Forêt",
+      "Moxya des larmes",
+      "Premier Arbre",
+      "Mélène - Mère des Natures."
+    ],
+    "mots_cles": []
+  },
+  {
+    "id": "jeton-milicien",
+    "nom": "Milicien",
+    "deck": "Universelles",
+    "atk": 1,
+    "pv": 2,
+    "deplacement": "1 H V",
+    "portee": "1 H V",
+    "types": [
+      "Humain"
+    ],
+    "invoque_par": [
+      "Caserne"
+    ],
+    "mots_cles": []
+  },
+  {
+    "id": "jeton-muraille",
+    "nom": "Muraille",
+    "deck": "Universelles",
+    "atk": 0,
+    "pv": 5,
+    "deplacement": 0,
+    "portee": 0,
+    "types": [
+      "Pion bâtiment"
+    ],
+    "invoque_par": [
+      "Muraille noire"
+    ],
+    "mots_cles": [],
+    "tir_allie_par_dessus": true
+  }
+]

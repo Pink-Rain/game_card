@@ -1,0 +1,454 @@
+# ERASER (Game card) — projet de jeu
+
+Ce fichier est la mémoire du projet. Il récapitule les règles, les décisions déjà prises et la façon de construire le jeu. Lis-le en entier avant toute tâche, puis `docs/feuille-de-route.md` pour savoir où en est le projet.
+
+Auteur du jeu : Julian. Langue du projet : français (règles, cartes, interface). Nom du jeu : **ERASER**, sous-titre « Game card » (nom de travail précédent : Les Quatre Decks).
+
+## Le projet en une phrase
+
+Un jeu de cartes et de plateau pour 2 joueurs, inspiré des échecs : on construit son armée pendant la partie en piochant dans 4 decks partagés, et on gagne en éliminant le vrai Empereur adverse, caché parmi un leurre. Objectif : une version jouable en ligne dans le navigateur, entre testeurs, pour éprouver les interactions entre les cartes.
+
+## Contenu du dossier
+
+| Chemin | Contenu |
+| --- | --- |
+| `CLAUDE.md` | Ce fichier : règles, décisions, architecture. |
+| `docs/feuille-de-route.md` | Les étapes de construction, avec ce qui marque la fin de chacune. |
+| `data/cartes/*.json` | Les 224 modèles de cartes : un fichier par deck, les universelles, les jetons ; et `recompenses.json`, les cartes « Récompense » qu'on n'obtient que par une quête (dans aucun deck). |
+| `data/quetes.json` | Les quêtes écrites par Julian dans l'atelier : cartes à jouer, cartes Récompense données. Lu par `src/moteur/quetes.ts`. |
+| `data/toutes-les-cartes.csv` | Les mêmes cartes en un seul tableau (séparateur `;`, UTF-8). |
+| `data/effets/catalogue.json` | Le vocabulaire des effets : déclencheurs, briques, sélecteurs, durées, compteurs. |
+| `data/effets/<deck>.json` | La traduction de chaque carte en déclencheurs et briques, indexée par `id` (`recompenses.json` pour les cartes Récompense). |
+| `docs/briques.md` | Le format des effets structurés et les conventions d'interprétation. |
+| `docs/relecture-effets.md` | Produit par l'outil : avancement, questions pour Julian, effets spéciaux. |
+| `docs/suivi-cartes.md` | Produit par `npm run suivi` : chaque carte implémentée et testée ou non. |
+| `docs/reecriture-cartes.md` | Réécriture des textes du 12/12/2026 : ancien et nouveau texte de chaque carte, points à confirmer par Julian. |
+| `outils/suivi-cartes.ts` | Écrit ce suivi à partir du moteur et des tests de `tests/cartes/`. |
+| `outils/verifier-effets.mjs` | Vérifie les traductions (`node outils/verifier-effets.mjs --rapport`). |
+| `src/moteur/` | Le moteur de règles pur, en TypeScript : état, actions, phases, géométrie, combat, vue filtrée par joueur, quêtes (`quetes.ts`), bilan de fin de partie (`bilan.ts`). |
+| `src/serveur/` | Le serveur arbitre (Node, sans dépendance) : parties par code, flux en direct, réglages avant le début (`POST /api/parties/:code/options`), revanche (`POST /api/parties/:code/revanche`), sauvegarde dans `donnees/parties/`. |
+| `src/interface/` | La page du navigateur : écran de partie (`main.ts`, `partie.css`), menu principal et écrans hors partie (`ecrans.ts`, `ecrans.css`), livret des règles (`livret.ts`), réglages gardés dans le navigateur (`options.ts`), dessin des cartes (`carte.ts`), éléments graphiques de la charte (`dessin.ts` : sceaux, médaillons, icônes, pions, bâtiments, plateau, dos, logo), zoom et infobulles (`zoom.ts`), animations (`animations.ts`), socle de style partagé avec l'atelier (`style.css`), polices (`polices/`). |
+| `docs/direction-artistique/` | La direction artistique validée (charte, maquettes, couleurs, polices, éléments graphiques, sources). Voir « Direction artistique ». |
+| `src/simulation/`, `outils/duels.ts`, `outils/armees.ts` | Duels et batailles de petites armées entre IA, taux de victoire (`npm run duels`, `npm run armees`). |
+| `tests/` | Tests automatisés (Vitest) : moteur, triangle de base, batailles d'armées, serveur, un test par carte dans `tests/cartes/`, les quêtes (`tests/quetes.test.ts`), les mécaniques communes des effets (`tests/mecaniques-communes.test.ts`), et un test de fumée qui joue chacune des 224 cartes et des cartes Récompense (`tests/fumee.test.ts`), et des parties complètes jouées au hasard (`tests/parties-aleatoires.test.ts`, `PARTIES_ALEATOIRES=200` pour en jouer plus). |
+| `outils/atelier/` | Atelier des cartes : page publiée hors du jeu (artefact claude.ai) où Julian modifie et crée les cartes et écrit les quêtes, et l'outil qui reporte ses modifications dans `data/` (`LISEZMOI.md`). |
+| `reference/plateau-de-test.html` | Premier prototype jouable (plateau 8×8, 13 types de pions, survol des zones). Il suit d'anciennes interprétations, voir « Points à surveiller en test ». |
+
+La source de vérité des cartes est le tableur de Julian (onglets Khim Tay, Héra, Filitus, Renanda, Universelles, Synthèse, Règles). Les fichiers de `data/` en sont l'export. Quand une carte change dans le tableur, on régénère `data/` ; le code ne doit jamais contenir de texte ou de statistique de carte en dur.
+
+## Univers et identité des decks
+
+Dark fantasy médiévale. Les quatre decks sont publics et partagés : à chaque tour, chaque joueur choisit dans quel deck il pioche.
+
+| Deck | Thème | Style de jeu | Archétypes dominants | Types de pions propres |
+| --- | --- | --- | --- | --- |
+| Khim Tay | Empire de la vision, Naä Dry | Contrôle : vision, défausse, cimetière, pioches et faveurs au hasard, jetons Araignée, jeton Muraille | Renard (mages en diagonale), Cavalier (assassins), Tireur d'élite | Humain, Naä Dry, Créature, Demi-dieu |
+| Héra | Culte de la peste | Agressif : cases infectées, sacrifices, jetons Zal'Dry et Être du néant | Bombardier, Berserker, Duelliste | Corrompu, Bête, Zal'Dry |
+| Filitus | Ordre de défense | Défensif : soins, Bouclier, Blindé, jetons Arbre (pions bâtiments), armes de siège | Colosse, Duelliste, Gardien, Tireur d'élite | Humain, Golem, Huvry'Or |
+| Renanda | Pirates et technologie à vapeur | Déplacements : repousser, attirer, échanger, pièges, coups de grâce | Cavalier, Renard, Bombardier | Pirate, Automate |
+| Universelles | Guerre médiévale | Soldats, mercenaires, engins de siège ; payées en PO | — | Humain, Mercenaire, Engin de siège |
+
+Correspondances avec les anciens decks (pour lire les notes des cartes) : Héra ← Bio (Mutant devient Corrompu, clones deviennent Goules), Filitus ← Solar (Robot devient Golem), Renanda ← Steam (Robot devient Automate), Khim Tay ← Cyber. Depuis les modifications de Julian du 12/12/2026, beaucoup de cartes ont un nouveau nom (personnages et lieux de son univers : Zal'Dry, Huvry'Or, Naä Dry, Nim'Or…) ; leur `id` n'a pas changé et garde l'ancien nom (`filitus-titan-d-airain` est « Moxya des larmes »). Deux cartes ont changé de deck en gardant leur `id` : `hera-cauchemar` (« Âpreté ») est dans le deck Khim Tay, `khim-tay-za-lelelele` (« Rosariel, l'enfant maudit ») dans le deck Héra.
+
+## Composition
+
+Chaque deck : 52 modèles, 114 cartes.
+
+| Rareté | Modèles | Exemplaires | Pions | Sorts | Bâtiments | Cartes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Commun | 23 | 3 | 10 | 8 | 5 | 69 |
+| Rare | 16 | 2 | 7 | 5 | 4 | 32 |
+| Épique | 13 | 1 | 7 | 4 | 2 | 13 |
+
+Hybrides par deck : 9 doubles (3 avec chacun des 3 autres decks) et 3 triples (un par combinaison de trois decks qui l'inclut). Une carte hybride appartient à un seul deck (celui de son fichier) mais coûte des faveurs de chaque deck indiqué.
+
+Cartes universelles : 16 modèles, 1 exemplaire de chaque dans chacun des 4 decks. Chaque deck compte donc 130 cartes en partie.
+
+## Règles du jeu
+
+### Matériel et plateau
+
+- Plateau de 8 × 8 cases. Rangées numérotées 1 à 8 du point de vue de chaque joueur.
+- Zone de déploiement : les 2 premières rangées de chaque camp.
+- Rangée de bâtiments : hors du plateau, derrière la rangée 1 de chaque camp, 8 emplacements (un par colonne).
+- Notation des déplacements et portées : `H V` = horizontal et vertical, `D` = diagonale, `H V D` = les 8 directions, `L` = saut du cavalier aux échecs (2 cases puis 1 de côté, par-dessus les pions), `V` seul = vertical seulement, `H` seul = horizontal seulement. Le chiffre est le nombre maximum de cases. `2-4 H V` (ou `2 à 4 H V`) donne aussi un minimum : de 2 à 4 cases (demande de Julian du 11/12/2026 ; le Trébuchet, `7-8 H V`, et la Catapulte, `3-6 V`, s'en servent).
+
+### Les Empereurs
+
+- Chaque joueur a deux Empereurs : le vrai et le Faux-Empereur. Ils sont identiques en tout : 1 ATK, 10 PV (5 avant la demande de Julian du 10/12/2026), déplacement 1 case dans les 8 directions, portée 1 dans les 8 directions.
+- Au début de la partie, chaque joueur place ses deux Empereurs où il veut dans sa zone de déploiement. Seul lui sait lequel est le vrai.
+- Les Empereurs sont des pions : ils comptent dans la limite de 3 pions déplacés par tour.
+- Éliminer le Faux-Empereur ne change rien. Éliminer le vrai Empereur adverse fait gagner la partie.
+- Un effet qui cible « un Empereur » peut viser n'importe lequel des quatre. « Vos Empereurs » désigne les deux Empereurs du joueur.
+
+### Mise en place
+
+- Chaque joueur commence avec 2 PO, 2 Prières, aucune faveur, aucun bâtiment.
+- Main de départ : chaque joueur fait 3 pioches normales (choisir un deck, regarder ses 3 premières cartes, en garder 1, remettre les 2 autres sous ce deck), et chacune donne 1 faveur du deck choisi (option `faveurMainDepart`). Le premier joueur fait ses 3 pioches d'un coup, puis le second (demande de Julian du 10/12/2026 ; l'option `piocheDepartALaSuite: false` rétablit les pioches à tour de rôle). Les Prières servent dès la main de départ.
+- Pas de compensation pour le joueur qui commence en second.
+
+### Ressources
+
+Vocabulaire fixé par Julian le 12/12/2026 : les dollars s'appellent **Pièces d'Or (PO)** et les relances (« reroll ») s'appellent **Prières** ; les effets ne changent pas. Seul le texte affiché a changé : les identifiants des données et du code gardent les anciens noms (`cout_dollars`, `dollars`, `rerolls`, action `relancer`, événement `relance`, ressource `'reroll'`).
+
+- Pièces d'Or (PO) : monnaie commune. +1 PO au début de chaque tour, plus la production des bâtiments.
+- Faveurs : une monnaie par deck (faveurs Khim Tay, Héra, Filitus, Renanda), produites par les bâtiments, et +1 faveur du deck choisi à chaque pioche, main de départ comprise.
+- Prières : pendant qu'on regarde les cartes d'une pioche, une Prière renvoie ces cartes sous le deck et en tire autant de nouvelles (Scan compris). 2 au départ ; certains bâtiments en donnent au début du tour.
+- Les PO, les faveurs et les Prières non dépensées se conservent d'un tour à l'autre, sans plafond.
+- Cartes des 4 decks : payées uniquement en faveurs (hybrides : les faveurs de chaque deck indiqué). Seule exception depuis le 12/12/2026 : L'Humanité (pion de Filitus) coûte aussi 5 PO.
+- Bâtiments : posés en PO (depuis le 12/12/2026 : Commun 1 PO, Rare 3 ou 4 PO + 1 ou 2 faveurs, Épique 5 PO + 5 faveurs ; le coût exact est sur chaque carte).
+- Cartes universelles : payées uniquement en PO.
+
+### Déroulement d'un tour
+
+Décision de Julian du 10/12/2026 : le tour n'est plus découpé en phases. Après le début du tour, le joueur fait ses actions dans l'ordre de son choix.
+
+Début du tour, automatique :
+
+- Gain : +1 PO.
+- Les passifs « au début de votre tour » se déclenchent (production des bâtiments, Prières, etc.).
+
+Puis la pioche, avant toute autre action (demande de Julian du 10/12/2026, option `piocheAvantTout`), une fois par tour, tant qu'un deck peut être choisi : choisir un deck, regarder ses 3 premières cartes, éventuellement utiliser une Prière, en garder 1 et remettre les autres sous ce deck. Le joueur gagne aussi 1 faveur du deck choisi (option `faveurALaPioche`). Scan permet de regarder 1 carte de plus. Un deck vide ne peut plus être choisi. Seule exception : les Marionnettes de chair passent avant la pioche adverse.
+
+Ensuite, dans n'importe quel ordre :
+
+- Jouer des cartes, à tout moment, autant que les ressources le permettent (pions, sorts, bâtiments), et payer les améliorations de bâtiments.
+- Déplacements et attaques : déplacer jusqu'à 3 pions (Empereurs compris), chacun une seule fois. Un pion se déplace avant d'attaquer ; une fois qu'il a attaqué, il ne peut plus se déplacer ce tour. Le déplacement est facultatif et peut servir à reculer.
+- Actifs : un seul actif de pion et un seul actif de bâtiment par tour (précision de Julian du 10/12/2026 ; options `actifsPionsParTour` et `actifsBatimentsParTour`, `null` pour revenir à « un par pion et par bâtiment »). Les sorts ne sont pas limités : on en joue autant que les ressources le permettent. Un pion qui a attaqué ce tour ne peut pas utiliser son actif, et inversement. Un pion peut se déplacer après avoir utilisé son actif (interprétation).
+
+Fin du tour : le joueur la déclare ; si sa main dépasse 5 cartes, il défausse jusqu'à 5 (demande de Julian du 12/12/2026, option `tailleMainMax` ; 10 auparavant).
+
+Un pion posé pendant le tour peut se déplacer et attaquer aussitôt. L'ancien tour par phases (1 Pioche, 2 Début de tour, 3 Jeu, 4 Déplacements et attaques, 5 Actifs, 6 Fin) reste disponible avec l'option de règle `tourLibre: false` ; les simulations l'utilisent. Les tests des cartes gardent aussi les règles d'avant le 10/12/2026 au soir (`REGLES_DES_TESTS` dans `tests/aide.ts` : Empereurs à 5 PV, pioche sans faveur ni Prière) ; les nouvelles règles ont leurs tests (`tests/tour-libre.test.ts`, `tests/relances.test.ts`). Une partie sauvegardée avant ces règles se rejoue avec les anciennes (`optionsSauvegardees` dans `src/moteur/regles.ts`).
+
+### Pions, déploiement et combat
+
+- Un pion se pose sur une case libre de sa zone de déploiement, sauf si sa carte dit autre chose. Les pions bâtiments (Muraille, Tour…) se posent sur n'importe quelle case libre des 4 premières rangées de leur camp, toutes leurs cases comprises (demande de Julian du 10/12/2026, option `rangeesPionsBatiments`).
+- Les pions bloquent les déplacements : on ne traverse pas un pion et on ne finit pas sur une case occupée, sauf Vol ou saut en L.
+- Les attaques suivent la portée de la carte, en ligne droite. La ligne de tir s'arrête au premier pion rencontré (allié ou adverse), sauf Rayon X.
+- On attaque les pions adverses. Les effets qui blessent un allié le disent explicitement.
+- Une attaque inflige des dégâts égaux à l'ATK de l'attaquant. Un pion à 0 PV ou moins est éliminé.
+- « Adjacent » désigne les 4 cases en croix (haut, bas, gauche, droite), sauf si la carte précise « les 8 cases qui l'entourent ».
+- Pions bâtiments : des pions posés sur le plateau, souvent immobiles ; certains occupent plusieurs cases en largeur.
+- Jetons (Araignée, Zal'Dry, Être du néant, Arbre, Milicien, Muraille) : des pions invoqués par des effets. L'Arbre et la Muraille sont des pions bâtiments immobiles : ils apparaissent sur une case libre des 4 premières rangées de leur camp, sauf si la carte donne un autre lieu ; les pions du propriétaire d'une Muraille tirent par-dessus elle. L'Être du néant a Vol et Bouclier. Ce ne sont pas des cartes ; éliminés, ils disparaissent. Ils comptent comme des pions pour tous les comptages (« X = nombre de pions », etc.).
+
+### Bâtiments
+
+- Posés en phase 3 sur un emplacement libre de sa rangée de bâtiments.
+- PV : Commun 5, Rare 10, Épique 15. Production 1 / 2 / 3 selon le niveau. Amélioration au niveau 2 : 2 PO ; au niveau 3 : 4 PO.
+- Tout pion peut attaquer un bâtiment adverse à sa portée (décision de Julian du 12/12/2026, option `batimentsAPortee`) : la rangée de bâtiments compte comme une rangée de plus derrière la rangée 1 de son camp. Un Archer (portée 4 H V) atteint le bâtiment de sa colonne à 4 cases, donc depuis la rangée 5 vue de son camp, si aucun pion ne coupe sa ligne de tir. Les sorts et effets peuvent aussi cibler les bâtiments. Avant cette décision, il fallait se tenir sur la dernière rangée du plateau côté adverse (`batimentsAPortee: false`, gardé par les parties sauvegardées avant).
+
+### Cimetière et decks
+
+- Chaque joueur a son propre cimetière : ses pions éliminés, ses sorts joués, ses bâtiments détruits, ses cartes défaussées. Les jetons n'y vont pas.
+- Un deck vide ne peut plus être pioché, ni choisi par un effet de pioche.
+
+### Mots-clés
+
+| Mot-clé | Effet |
+| --- | --- |
+| Rapide | Ce pion peut se déplacer sans consommer l'un des 3 déplacements du tour. |
+| Riposte | Quand ce pion reçoit une attaque, même à distance, il inflige son ATK à l'attaquant. Les dégâts sont simultanés : la Riposte s'applique même si ce pion meurt de l'attaque. |
+| Bouclier | La première instance de dégâts reçue est annulée, puis le Bouclier disparaît jusqu'à ce qu'un effet le rende. |
+| Camouflage | Ce pion ne peut être ciblé ni par les sorts adverses ni par les actifs adverses. Il peut être attaqué, et les effets de zone non ciblés le touchent. |
+| Vol | Ce pion traverse les autres pions pendant son déplacement. |
+| Explosif | Chaque attaque touche aussi les 4 cases en croix autour de la cible, alliés compris (l'attaquant n'est pas touché). |
+| Double attaque | Ce pion peut attaquer deux fois par phase d'attaque. |
+| Scan | À la pioche, regarder une carte de plus avant de choisir. |
+| Rayon X | Les attaques traversent les pions interposés sur la ligne de tir. |
+| Ancré | Ce pion ne peut pas être déplacé, repoussé ou attiré par les effets adverses. |
+| Blindé | Les dégâts reçus sont réduits de 1, avec un minimum de 1 (une attaque à 0 reste à 0). |
+| Magnétique | Les pions adverses adjacents à ce pion ne peuvent pas se déplacer. Les pions alliés ne sont pas affectés. |
+
+Le d12 des cartes à mot-clé aléatoire (Élixir de corruption) suit cet ordre : 1 Rapide, 2 Riposte, 3 Bouclier, 4 Camouflage, 5 Vol, 6 Explosif, 7 Double attaque, 8 Scan, 9 Rayon X, 10 Ancré, 11 Blindé, 12 Magnétique.
+
+### Règles d'état du plateau
+
+- Cases infectées (Héra) : elles restent infectées jusqu'à la fin de la partie, sauf effet contraire. Un pion non Corrompu qui entre sur une case infectée perd 1 PV. Les cases des zones de déploiement ne peuvent pas être infectées.
+- Pièges (Renanda) : posés face cachée, hors des zones de déploiement. Le premier pion qui entre sur la case déclenche le piège, qui disparaît. En ligne, le serveur cache les pièges à l'adversaire.
+- Déplacements forcés (repousser, attirer, échanger de place) : un pion Ancré n'est pas affecté. Un pion poussé contre un obstacle (bord, pion, case détruite) s'arrête devant, sauf si la carte dit autre chose (le Bélier à vapeur inflige 1 dégât par case non parcourue).
+- Cases détruites (Amon Akar, Amrar'Ga) : plus aucun pion ne peut y entrer, sauf avec Vol. Elles ne bloquent pas la ligne de tir.
+
+### Quêtes
+
+Demande de Julian du 12/12/2026 (« intègre les quêtes ») ; les quêtes s'écrivent dans l'atelier, onglet « Quêtes ».
+
+- Une quête demande de jouer certaines cartes au cours de la partie. Elle reste cachée jusqu'à ce qu'une de ses cartes (marquée « fait apparaître la quête ») soit jouée ; elle apparaît alors aux deux joueurs, avec les cartes à jouer, qui les a jouées, et la carte Récompense.
+- Seule une carte jouée depuis la main compte : ni un pion invoqué par un effet, ni une pose du bac à sable.
+- Chaque joueur avance pour lui-même (option `quetes: 'joueur'`). Celui qui a joué toutes les cartes de la quête reçoit sa ou ses cartes Récompense dans sa main, une seule fois ; l'adversaire peut encore la terminer de son côté. Avec `quetes: 'commune'`, les cartes des deux joueurs comptent, la récompense va à celui qui joue la dernière, et la quête ne se termine qu'une fois. `quetes: null` : pas de quêtes (valeur gardée par les parties sauvegardées avant).
+- Une carte Récompense n'est dans aucun deck. Elle se joue comme une autre carte, en payant son coût ; elle compte dans la main (limite de 5 à la fin du tour).
+- Le jeu ne suit qu'une quête faite d'une liste de cartes : une quête qui porte une condition en texte libre est ignorée (`node outils/verifier-effets.mjs` le signale).
+- Les deux quêtes du 12/12/2026 : « La compagnie de la Rose Ardente » (jouer Umis Grise, Sieg Korvin, Sirius Brimstone et Errol donne la carte du même nom) et « La Darpha perdue » (jouer Œil de Khim Tay et Œil de Filitus donne Isunis - La Darpha perdue).
+
+Tout cela est une interprétation de l'idée de Julian, à confirmer : avancement par joueur plutôt que commun (avec des decks partagés, les deux Épiques de « La Darpha perdue » n'existent qu'en un exemplaire : si chaque joueur en joue une, personne ne la termine), récompense mise en main plutôt que jouée d'office.
+
+### Victoire
+
+La partie est gagnée par le joueur qui élimine le vrai Empereur adverse. Si les deux vrais Empereurs sont éliminés en même temps (Grande peste, Fléau des rois…), la partie est nulle.
+
+## Bases d'équilibrage
+
+Le triangle de base, validé par simulation (50 % de victoire pour chacun, 47 % / 47 % pour le premier et le second joueur), avec déplacement facultatif et retraite libre :
+
+| Pion | ATK | PV | Déplacement | Portée | Bat | Battu par |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chevalier | 2 | 4 | 3 H V | 1 H V | Archer | Guerrier |
+| Guerrier | 4 | 3 | 2 H V | 1 H V | Chevalier | Archer |
+| Archer | 2 | 1 | 1 H V | 4 H V | Guerrier | Chevalier |
+
+La règle « déplacement facultatif et retraite libre » est indispensable à ce triangle : avec une avance obligatoire, aucune combinaison de stats n'était équilibrée.
+
+Archétypes ajoutés ensuite : Colosse (lent, très résistant), Berserker (Double attaque, fragile), Bombardier (Explosif), Duelliste (Riposte), Cavalier (saut en L), Tireur d'élite (très longue portée, 1 PV), Gardien (Magnétique), Renard (diagonales). Chaque carte de pion indique son archétype.
+
+## Données des cartes
+
+Chaque fichier de `data/cartes/` est un tableau d'objets :
+
+| Champ | Contenu |
+| --- | --- |
+| `id` | Identifiant stable, par exemple `khim-tay-geolier`. |
+| `nom`, `deck`, `rarete`, `categorie` | `categorie` vaut `Pion`, `Sort` ou `Bâtiment`. |
+| `cout_dollars` | Entier : le coût en PO. Pour un bâtiment, coût de pose. |
+| `cout_faveurs` | Objet par deck, par exemple `{"khim_tay": 1, "filitus": 1}`. La valeur `"X"` signifie un coût choisi par le joueur. |
+| `atk`, `pv` | Entier, ou une formule texte (`"X"`, `"2X"`) expliquée dans l'effet. `pv` d'un bâtiment = ses PV. |
+| `deplacement`, `portee` | Notation décrite plus haut, ou `0`. |
+| `effet` | Texte de règles, une ligne par passif ou actif (`Passif : …`, `Actif : …`), écrit selon « Rédaction des cartes ». |
+| `ambiance` | Facultatif. Texte d'ambiance, écrit en italique au bas de la carte ; sans effet sur le jeu. Absent quand la carte n'en a pas. |
+| `types`, `archetype`, `decks` | `decks` liste les decks dont il faut des faveurs. |
+| `exemplaires` | Par deck (universelles : `exemplaires_par: "deck"`). |
+| `statut`, `note` | Historique de conception, utile pour comprendre une carte. |
+
+`data/cartes/jetons.json` décrit les 6 jetons, leurs mots-clés (`mots_cles`), les cartes qui les invoquent et, si on veut, un texte d'ambiance (`ambiance`).
+
+### Rédaction des cartes
+
+Demande de Julian du 12/12/2026 : les 224 textes ont été réécrits avec les mêmes mots et les mêmes tournures partout, au plus court, sans changer aucun effet (les traductions de `data/effets/` n'ont pas bougé, seules leurs empreintes). Toute carte nouvelle ou modifiée suit cette convention ; en cas de doute sur le sens d'un texte, demander à Julian plutôt que de trancher.
+
+- Mots : « PO », « Prière », « faveur Héra », « jeton Araignée » (jamais « token »), « Empereur » avec une majuscule, « ATK », « PV », « aléatoire » (jamais « au hasard »), « zone de déploiement », « case infectée », « pion bâtiment ».
+- Nombres en chiffres (« 1 carte », « 2 jetons Araignée », « de 1 case ») ; « un » pour désigner une cible (« un pion adverse », « un de vos Empereurs »).
+- Déclencheurs, toujours en tête de phrase : « à son arrivée », « à sa mort », « au début de votre tour », « à la fin de votre tour », « quand ce pion élimine … », « chaque fois que … », « après avoir attaqué ».
+- Le joueur agit à l'impératif : « gagnez », « piochez », « défaussez », « infligez N dégâts à … », « soignez … de N PV », « invoquez », « posez », « infectez », « sacrifiez », « éliminez ». Le pion qui agit sur lui-même ou qu'on décrit est à la 3e personne : « ce pion gagne +1 ATK », « se soigne de 2 PV », « repousse sa cible de 1 case ».
+- Bonus : « gagne +1 ATK et +1 PV » (l'ATK avant les PV), « gagne Bouclier ». Coût d'un actif : « payez 2 faveurs Héra pour … ». Production d'un bâtiment : « gagnez 1 / 2 / 3 PO » (une valeur par niveau).
+- Lieu d'une invocation toujours écrit (« sur votre zone de déploiement », « sur sa case »), sauf pour les pions bâtiments, qui suivent leur règle de pose.
+- Une ligne par capacité, « Passif : » ou « Actif : » puis une minuscule (sauf mot-clé ou nom propre), un point final. Une ligne « Passif : » faite seulement de mots-clés les énumère (« Passif : Vol, Bouclier. »). Un sort n'a pas de préfixe. Une carte sans capacité porte « Aucun effet. ». Le nombre et l'ordre des lignes « Actif : » doivent rester ceux des actifs de la traduction (l'interface les associe dans l'ordre).
+- On ne répète pas sur la carte ce que les règles disent déjà (« pion » exclut les Empereurs, une case détruite se traverse avec Vol…).
+
+### Effets structurés
+
+Le texte `effet` sert à l'affichage ; le moteur lit la traduction de `data/effets/<deck>.json`, décrite dans `docs/briques.md`. Ces fichiers sont séparés de l'export pour survivre à sa régénération. Chaque traduction garde l'empreinte du texte qu'elle traduit : quand une carte change dans le tableur, `node outils/verifier-effets.mjs` signale les traductions à revoir.
+
+### Mise à jour des cartes : l'atelier
+
+Décision de Julian du 10/12/2026 : les cartes se modifient dans l'« Atelier des cartes », une page publiée à part (artefact claude.ai, https://claude.ai/artifact/5PCiV8D1kNXG8QNN9Vm1Mw, slug `237e232a-41f3-435c-aab2-b39efb33071e`). Les cartes y sont dessinées comme en jeu, avec tri, filtres et recherche ; tous les champs se modifient. Les 6 jetons y sont aussi (catégorie « Jeton », demande du 11/12/2026) : nom, deck, types, ATK, PV, déplacement, portée, mots-clés et cartes qui les invoquent. Chaque carte et chaque jeton a un champ « Texte d'ambiance » (demande du 12/12/2026, champ `ambiance`), dessiné aussitôt en italique au bas de la carte. Une carte enregistrée porte l'étiquette « ✎ Modifiée » (un document par carte dans la collection `modifs` de la base de l'artefact). Quand Julian le demande, Claude lit ces documents, les reporte avec `outils/atelier/appliquer.ts` (JSON et CSV), revoit les traductions des effets changés, teste et republie l'atelier. Les documents appliqués ne sont pas effacés (une session de Claude ne peut pas supprimer de document d'un artefact public) : ils sont notés dans `outils/atelier/reportees.json`, et la page comme l'outil les ignorent tant que Julian ne remodifie pas la carte. Marche à suivre complète : `outils/atelier/LISEZMOI.md`. `npm run atelier` construit la page dans `dist-atelier/`.
+
+Ajouts du 11/12/2026 au soir (demande de Julian), tous dans l'atelier :
+
+- « Nouvelle carte » crée une carte d'un deck, une carte « Récompense » ou un jeton (document `modifs` marqué `nouvelle: true`, avec son `genre` et tous ses champs ; étiquette « + Nouvelle »). Au report, une carte de deck va dans le fichier de son deck (le jeu la lit aussitôt : traduction, test et comptages à revoir), un jeton dans `jetons.json`, une récompense dans `data/cartes/recompenses.json` (le jeu la lit depuis le 12/12/2026 : traduction dans `data/effets/recompenses.json`, test dans `tests/cartes/recompenses.test.ts`).
+- Catégorie « Récompense » : les cartes qu'on n'obtient que par une quête. Une récompense garde sa nature (Pion, Sort ou Bâtiment) ; étoile d'or au coin de la tuile, aspect provisoire.
+- Onglet « Quêtes » : Julian y écrit ses quêtes (nom, cartes à jouer au cours de la partie, autre condition, carte obtenue). Collection `quetes` de la base, un document par quête. Depuis le 12/12/2026, **le jeu joue les quêtes** (voir « Quêtes » dans les règles) : après `appliquer.ts --quetes`, `data/quetes.json` est lu par `src/moteur/quetes.ts`. Idée de Julian : une quête reste cachée jusqu'à ce qu'une de ses cartes soit jouée, apparaît alors aux deux joueurs avec ce qu'il reste à jouer, et donne une carte très puissante une fois terminée (exemple : « Les enfants de la prophétie », jouer Dalpha, Lila et Rosariel invoque Erarerias).
+- Distances « de 2 à 4 cases » : notation `2-4 H V`, lue en clair sous le champ, dessinée sur la grille de la carte, appliquée par le moteur.
+
+Après toute modification d'une traduction : lancer `node outils/verifier-effets.mjs --rapport` (aucune erreur attendue) et, si le texte traduit a changé, `--empreintes`.
+
+## Architecture technique
+
+Principes décidés pour que la version de test puisse devenir plus tard un jeu public :
+
+1. Moteur de règles pur et indépendant : une fonction prend l'état de la partie et une action, et renvoie le nouvel état et la liste des événements. Pas d'accès à l'écran, au réseau ni à l'heure dans le moteur.
+2. Hasard reproductible : générateur aléatoire à graine stockée dans l'état (d12, d4, cartes aléatoires, decks aléatoires), pour pouvoir rejouer une partie à l'identique.
+3. Serveur arbitre : le navigateur n'envoie que des intentions ; le serveur valide, applique le moteur et envoie à chaque joueur une vue filtrée. Les mains, le vrai Empereur, les pièges et l'ordre des decks ne quittent jamais le serveur.
+4. Cartes en données, effets en briques : un catalogue d'une trentaine de briques réutilisables (infliger, soigner, invoquer, piocher, défausser, gagner des ressources, donner un mot-clé, repousser, attirer, échanger, infecter, poser un piège, modifier un coût, révéler, sacrifier…) et de déclencheurs (à l'arrivée, à la mort, au début du tour, actif, aura permanente, quand il élimine, quand il est soigné, quand il est déplacé…). Les cartes trop particulières reçoivent un gestionnaire dédié, nommé par leur `id`.
+5. Journal d'actions complet par partie, pour rejouer un bug et mesurer l'équilibrage.
+6. Un test automatisé par carte implémentée.
+
+TypeScript est conseillé, pour partager le moteur entre le serveur et le navigateur.
+
+### Lancer le jeu
+
+Node 22.6 ou plus récent (le serveur exécute directement les fichiers TypeScript, avec `--experimental-strip-types` ; 22.18 ou plus conseillé). Sur Render, la version est fixée par `.node-version` et `render.yaml`.
+
+| Commande | Effet |
+| --- | --- |
+| `npm install` | Installe les outils (une fois). |
+| `npm run build` | Construit la page du navigateur dans `dist/`. |
+| `npm start` | Lance le serveur sur le port 3000 (`PORT` pour en changer ; `DOSSIER_PARTIES=aucun` pour ne rien sauvegarder). |
+| `npm test` | Lance les tests. `npm run verifier` ajoute la vérification des types et des traductions. |
+| `npm run duels` | Affiche les taux de victoire des duels du triangle de base. |
+| `npm run armees` | Taux de victoire de batailles entre petites armées : compositions de référence, ou les vôtres (`npm run armees -- filitus-chevalier,filitus-archer hera-guerrier*2 200` : ids séparés par des virgules, `*N` pour répéter, puis nombre de batailles et graine facultatifs). |
+| `npm run suivi` | Met à jour `docs/suivi-cartes.md` (cartes implémentées et testées). |
+
+Hébergement : `render.yaml` décrit le service pour Render (offre gratuite). Sur cette offre, le serveur s'endort après 15 minutes sans visite (premier chargement lent ensuite) et les parties sauvegardées sont perdues à chaque redémarrage.
+
+Un joueur crée la partie et envoie le code ou le lien à l'autre ; chacun joue depuis son ordinateur. Une troisième personne qui ouvre le lien devient spectatrice et ne voit aucune main. Le navigateur garde le jeton du joueur : recharger la page ou revenir plus tard reprend la partie.
+
+Menu principal (maquette 14) : « Créer une partie », « Rejoindre une partie », « Jouer seul (test) » (à la place de « Quitter », qui n'a pas de sens dans un navigateur), « Bibliothèque de cartes », « Règles du jeu », « Options », et la reprise d'une partie en cours. Créer une partie ouvre le salon (maquette 15) : le code et le lien à envoyer, les deux sièges, et les réglages (chrono, bac à sable), modifiables par le créateur tant que la partie n'a pas commencé. Un lien vers une partie que le serveur a oubliée (redémarrage) ramène au menu avec un message. La bibliothèque montre les 224 cartes avec filtres et recherche ; les règles sont un livret tiré de ce fichier (`src/interface/livret.ts`) ; les options (son, confirmation de fin de tour, aides au survol, vitesse des animations, plein écran) sont gardées dans le navigateur. Fin de partie (maquette 17) : victoire, défaite ou partie nulle, l'Empereur vaincu barré, le bilan (tours, pions éliminés, cartes jouées), « Revanche » et « Menu principal ».
+
+Interface de jeu, refaite le 11/12/2026 selon la direction artistique « encre et parchemin » (voir « Direction artistique » ; elle remplace l'interface du 10/12/2026) :
+
+- Cartes dessinées à partir des données sur le gabarit de la charte (`carte.ts`) : cadre à la couleur du deck (deux ou trois couleurs pour un hybride), coûts en colonne en haut à gauche (sceau par divinité, pièce pour les PO), bandeau du nom, illustration en aplat provisoire, grilles « Déplacement » et « Portée », texte avec une icône par passif, actif ou effet, attaque en bas à gauche (médaillon de fer), PV en bas à droite (médaillon rouge), gemme de rareté, texte d'ambiance en italique tout en bas (demande du 12/12/2026 : entre les deux médaillons d'un pion, à gauche des PV d'un bâtiment, sous un petit filet pour un sort ; il part de 13 et se réduit s'il est trop long) ; un bâtiment montre ses trois niveaux. Liseré de rareté (demande du 12/12/2026, `lisereRarete()` de `dessin.ts`) : rien pour une carte commune, un filet d'argent dans le cadre pour une rare, un double filet d'or et quatre étoiles d'or aux coins pour une épique. Lisibilité (demande de Julian du 11/12/2026, qui prime sur les tailles de la maquette) : le texte de règles est en EB Garamond 500, encre presque noire, et part de 19 (21 pour un sort) sur une carte de 320 de large ; il ne se réduit que s'il ne tient pas, sans descendre sous les tailles minimales de la charte (nom 12, texte 11,5). Dos de carte par deck.
+- Couleurs des decks : Khim Tay violet, Héra rouge, Filitus vert, Renanda bleu sarcelle ; universelles étain ; Empereurs or. Pions : jetons ronds vus du dessus, bordure à la couleur du deck, intérieur ivoire pour le joueur 1 et ébène pour le joueur 2 (et non plus « clair pour soi »), icônes des mots-clés au centre (au-delà de 4 : 3 icônes et « +n »), attaque à 9 h, PV à 3 h ; un pion large est une plaque étirée. Empereurs, pour leur propriétaire seulement (demande du 11/12/2026) : le vrai a une couronne d'or pleine, une étoile à 12 h, une lueur dorée et un ruban « Vrai » ; le leurre a une couronne en pointillé, un masque à 12 h et un ruban « Leurre » ; l'adversaire voit deux Empereurs identiques, sans marque (et leurs identifiants ne disent rien : ils sont créés dans l'ordre de leurs cases). Leopold De Ponce et son double portent les mêmes rubans, pour leur propriétaire seulement. Bâtiments : même jeton en carré arrondi, niveau en 3 losanges, PV à droite.
+- Plateau M4 en 2D (`plateauSvg()` de `dessin.ts`) : dalles de pierre sombre gravées d'or, sans damier, zones de déploiement marquées d'un filet pointillé, niches des bâtiments en haut et en bas, repères A à H et 1 à 8 très discrets.
+- Disposition (maquette 13) : l'adversaire en haut (matière, nombre de cartes, main face cachée au dos des decks d'origine), le tour, « Annuler » et le menu en haut à droite ; à gauche la grande carte du pion ou du bâtiment survolé ou sélectionné, puis les dernières actions (« Tout voir » déplie le journal) ; survoler une ligne de l'historique affiche les cartes en jeu (la source, puis la cible ; un pion disparu tel qu'on l'a vu en dernier) et trace l'action sur le plateau : flèche verte pour un déplacement, rouge pour une attaque ou des dégâts, or pour un effet, cercle sur les cases et les pions touchés, croix sur un pion éliminé (lieux figés au moment de l'action ; après un rechargement en ligne, seules les lignes dont le lieu est sûr ont leur flèche) ; à droite du plateau, les ressources de chaque joueur à la hauteur de sa rangée de bâtiments (l'adversaire en haut, soi en bas ; demande du 12/12/2026, `rendreBlocRessources`), et entre les deux les quatre pioches avec leur nombre de cartes et les deux cimetières ; en bas le joueur, sa main en éventail et le bouton du tour. Sur un écran étroit (colonne de droite masquée), les ressources reviennent à côté du nom de chaque joueur.
+- Zoom du plateau (demande du 12/12/2026) : la molette au-dessus du plateau l'agrandit autour du pointeur, jusqu'à × 2,6 ; on déplace la vue en tirant une case vide (ou avec le bouton du milieu) ; une pastille donne le grossissement et « Vue d'ensemble » revient au plateau entier. Le plateau reste dans son cadre : il ne recouvre ni la main ni les colonnes.
+- Pas d'indicateur d'étapes du tour. Bouton du tour : « Piocher » tant que la pioche est à faire, puis « Fin du tour » (il s'illumine quand il ne reste rien à faire ; une confirmation en deux clics peut être demandée dans les options) ; au-dessus, les trois losanges des déplacements restants et les pastilles de l'actif de pion et de l'actif de bâtiment.
+- Actifs et améliorations : un pion ou un bâtiment dont l'actif est utilisable porte un léger halo doré ; on l'active en cliquant l'icône de l'actif sur la grande carte de gauche (bulle « Activer », coût, raison d'un refus), et on améliore un bâtiment par la bande des niveaux de sa carte. Un actif utilisé est grisé (« déjà utilisé ce tour »). Le petit menu posé sur le pion a été retiré.
+- Pioche : quand elle est à faire, les quatre decks s'affichent en grand au centre (avec « +1 faveur » et le nombre de Prières) ; un clic ouvre le paquet (demandes du 12/12/2026) : le dos du deck tremble, chauffe et explose (éclair, onde, morceaux projetés, étincelles), et les cartes en sortent une à une, à garder, avec le bouton « Prier » (1 Prière). Une carte rare sort dans un halo d'argent avec un reflet qui la traverse, une épique dans un halo d'or avec des rayons ; un petit son accompagne le tout (explosion, une note pour une rare, trois pour une épique ; coupé par l'option « son »). L'explosion ne joue qu'une fois par pioche : le paquet ne se rouvre ni quand on revient de « Voir le plateau », ni après une Prière (les nouvelles cartes se retournent simplement).
+- Choix à faire avant tout le reste, chez le joueur concerné : choix de cartes, de nombres ou d'options et production au centre de l'écran ; choix sur le plateau (cible, case), placement des Empereurs, défausse et Marionnettes dans un bandeau compact en haut de l'écran. « Voir le plateau » masque un choix, un bouton y ramène.
+- Plateau : sélectionner ou survoler un de ses pions montre ses déplacements (cases vertes) et ses cibles (rouge) ; survoler un autre pion montre sa zone de menace. On glisse un pion sur une case ou une cible (ou on clique le pion puis la case), et une carte de la main sur le plateau. Glisser-déposer (refait le 11/12/2026, `main.ts`, section « glisser-déposer ») : le jeton pris reste estompé à sa place, son double suit le pointeur en douceur, soulevé et penché dans le mouvement, s'aimante sur la case permise visée et s'y pose ; une flèche relie l'origine à la cible ; pour une attaque, le double reste près de sa place, penché vers la cible ; lâché ailleurs (ou Échap), il revient à sa place. Une carte de pion ou de bâtiment se glisse sous la forme de son jeton, à la taille d'une case ; un sort, en petite carte à côté du pointeur. Pendant le glissement, une prévision posée à côté de la cible donne le résultat (dégâts, Riposte, Bouclier, élimination), calculée en jouant l'action sur une copie de l'état visible. Pendant la pose d'un pion large, l'empreinte de toutes ses cases s'affiche au survol. Avancer et attaquer d'un seul geste (demande du 12/12/2026) : pendant le glissement, les pions et bâtiments adverses qu'on peut atteindre en se déplaçant d'abord sont cerclés de rouge en pointillé ; lâcher le pion sur l'un d'eux le déplace sur la case d'où il peut l'attaquer (celle qui est la plus proche du pointeur), puis l'attaque ; le double se pose sur cette case, une flèche verte puis une rouge tracent le coup, et la prévision annonce « Aller en C4 et attaquer … ». Un clic sur le pion puis sur la cible fait de même. Survoler un pion montre aussi les bâtiments à sa portée.
+- Main en éventail : une carte survolée se lève et grandit (×1,85 ; ×1,62 sur un écran de moins de 800 px de haut) ; les cartes jouables sont entourées d'or ; les cartes se chevauchent pour tenir entre le portrait et le bouton du tour. Pose en cours (carte choisie par la loupe, ou glissée) : la main s'abaisse, s'assombrit et ne s'agrandit plus, pour que rien ne couvre le plateau ; la carte choisie se lit en grand à gauche, avec « Annuler ».
+- Le rendu réécrit toute la page à chaque changement : chaque animation d'entrée (écran, main, carte de gauche, surcouches) a une clé dans `ENTREES` (`main.ts`) et n'est jouée que si l'élément est nouveau. Sans cela, l'écran clignotait à chaque clic (corrigé le 11/12/2026) ; toute nouvelle animation d'entrée doit y être ajoutée.
+- Lire les cartes : un clic sur une carte de la main l'affiche en très grand (« loupe »), avec « Jouer ce sort » ou « Poser ce pion : choisir une case » si elle est jouable. Clic droit sur une carte, un pion ou un bâtiment, clic sur la grande carte de gauche ou sur une carte d'un cimetière, bouton de loupe sur les cartes à choisir : même loupe. Échap ou clic à côté la ferme. Touches + et −, molette dans la loupe : taille des cartes lues, de 80 à 200 %, gardée dans le navigateur (`src/interface/zoom.ts`).
+- Infobulles : survoler un mot-clé, l'attaque, les PV ou une ressource affiche sa règle (réglage « aides au survol »). Les rappels des mots-clés viennent du tableau « Mots-clés » ci-dessus, pas des données des cartes.
+- Quêtes : une quête apparue a sa plaque dans la colonne de gauche, sous la grande carte (parchemin à l'étoile, nom, avancement « 1 / 4 » du joueur du bas, « Accomplie » ensuite) ; un clic ouvre le panneau « Quêtes » : les cartes à jouer avec une marque par joueur, et la carte Récompense, lisibles à la loupe. Un bandeau annonce la quête qui apparaît et la quête accomplie ; le journal le dit aussi. Sur un écran étroit (colonnes masquées), le panneau s'ouvre par le menu. La bibliothèque ne montre pas les cartes Récompense ; le bac à sable les propose (groupe « Récompenses »).
+- Menu de la partie (☰) : journal, bac à sable, quêtes (s'il y en a d'apparues), règles du jeu, options, et selon le mode les sauvegardes (point de sauvegarde, export, import) ou le lien de la partie, puis « Menu principal ».
+- Chrono : s'il est réglé à la création, le temps restant du tour s'affiche près du bouton du tour. Il est indicatif : il ne termine pas le tour à la place du joueur.
+- Mort d'un pion ou d'un bâtiment : il tremble, rougit et se brise en éclats, un crâne s'élève, avec un bruit synthétisé dans le navigateur (aucun fichier son), que l'option « son » coupe.
+- Animations (`src/interface/animations.ts`, jouées après chaque rendu à partir des événements du moteur ; coupées si le système demande moins d'animations, réglables dans les options : coupées, lentes, normales, rapides) : pions qui glissent d'une case à l'autre, apparition des pions et bâtiments posés, carte piochée qui vole de son deck à la main, carte jouée qui vole vers sa case (celle de l'adversaire se montre d'abord au milieu du plateau), élan ou projectile des attaques, « −n » et secousse sur les dégâts, Bouclier, pouvoirs ciblés (anneau doré sur la source, projectile vers la cible, puis soin, bonus, malus ou mot-clé affiché), cases infectées, pièges, ressources gagnées ou dépensées, bandeau « Tour N » au début de chaque tour. Pendant le tour adverse (en ligne), tout est ralenti (×1,8) et un sort adverse vient au centre de l'écran, reste lisible environ 3 secondes puis se dissout avant son effet. Un pion éliminé meurt après le coup qui l'achève.
+
+Outils de test (étape 5) :
+
+- Bac à sable (option de règle `bacASable`, `src/moteur/bac-a-sable.ts`) : poser n'importe quelle carte ou jeton sur une case libre ou un emplacement, pour l'un ou l'autre joueur (effet « à son arrivée » déclenché sur demande), mettre une carte en main, ajouter ou retirer des PO, des faveurs et des Prières, fixer les PV, retirer un pion (pas un Empereur) ou un bâtiment, changer le niveau d'un bâtiment. Ces ordres sont des actions du moteur : enregistrés dans l'historique, rejoués et annulables. Chaque joueur peut les donner, même hors de son tour, mais pas pendant un choix en attente. Toujours actif en « Jouer seul » ; en ligne, case à cocher à la création de la partie, qui permet aussi aux deux joueurs d'annuler la dernière action (`POST /api/parties/:code/annuler`, la partie est rejouée depuis sa graine).
+- Survol d'un pion : cases vertes là où il peut aller, cases rouges à sa portée (ligne de tir arrêtée au premier pion, sauf Rayon X).
+- Sauvegardes du mode « Jouer seul » : points de sauvegarde nommés (gardés dans le navigateur, listés au menu), export et import d'un fichier JSON `{graine, options, actions}`.
+
+Mode « Jouer seul (test) », sur cet écran : pour essayer seul, une personne joue les deux camps dans la même fenêtre. Le moteur tourne alors dans le navigateur, sans serveur ; la vue suit le joueur actif (le vrai Empereur adverse reste caché). La partie est gardée dans le navigateur (graine et liste des actions) et un bouton annule la dernière action en rejouant la partie depuis le début.
+
+### Interprétations prises dans le moteur
+
+Choix faits pour coder des points que les règles ne précisent pas ; à confirmer en test (ils sont isolés dans `src/moteur/geometrie.ts` et `combat.ts`) :
+
+- Un déplacement se fait en ligne droite dans une direction autorisée, et s'arrête devant le premier pion.
+- Le saut en L doit arriver sur une case libre.
+- Vol traverse aussi les cases détruites et peut s'y arrêter.
+- Attaquer un bâtiment (`colonnesBatimentsAPortee`) : la rangée de bâtiments est traitée comme une rangée du plateau, une case par colonne. Le tir suit le motif de portée du pion (vertical, diagonale qui aboutit dans la rangée de bâtiments, saut en L), respecte la distance minimale, et s'arrête au premier pion rencontré (sauf Rayon X et Muraille alliée). Un tir horizontal n'atteint jamais un bâtiment.
+- Explosif touche les 4 cases en croix autour de chaque case de la cible ; seule la cible principale riposte.
+- Si un bâtiment produit des faveurs « au choix », le joueur choisit le deck au début de son tour.
+
+- Distance minimale (`2-4 H V`) : un pion ne peut pas s'arrêter sur une case plus proche que le minimum, ni viser un pion plus proche ; un pion plus proche arrête quand même son déplacement et sa ligne de tir (sauf Vol et Rayon X). « À sa portée » ne couvre que les cases entre le minimum et le maximum. Le déplacement d'une case après une attaque (Danseuse mécanique) ignore le minimum.
+
+Ajoutées avec les effets des cartes (étape 4), isolées dans `src/moteur/effets.ts` et `selection.ts` ; les deux premières sont des options de règles :
+
+- Cases infectées, pièges et effets « quand un pion entre sur cette case » s'appliquent à chaque case traversée pendant un déplacement (option `entreeParCaseTraversee`). Le saut en L n'entre que sur sa case d'arrivée.
+- « À N cases » se mesure en nombre de pas horizontaux et verticaux, sans diagonale (distance de Manhattan, option `distanceEffets`).
+- « À sa portée » (effets et auras) désigne les cases couvertes par le motif de portée du pion, sans tenir compte des pions interposés.
+- Pièges : la bombe inflige 3 dégâts ; le baril inflige 2 dégâts et infecte sa case (valeurs dans `data/effets/catalogue.json`, section `pieges`).
+- Un sort ou un actif sans aucune cible possible est refusé avant d'être payé ; si la cible disparaît en cours de résolution, l'effet s'arrête sans rien rembourser.
+- Quand un effet demande un choix (cible, case, deck, carte), la partie attend la réponse du joueur concerné, même hors de son tour. S'il n'y a qu'une option, elle est choisie d'office.
+- La copie d'un pion (Clonage) reprend son état actuel, effets temporaires compris ; ce n'est pas une carte : éliminée, elle disparaît comme un jeton.
+- Effets spéciaux, selon les interprétations notées dans leurs traductions : Amrar'Ga (ex-Vigie de l'Empire) attaque une case vide de sa ligne de tir pour la détruire ; Éveil des pierres : les bâtiments entrent dans leur colonne (rangée 2, ou rangée 1 si la 2 est occupée), ATK = PV, gardent leur niveau, leur production et leur actif, et se déplacent comme un Guerrier (2 H V, portée 1 H V) ; Usurpation, Échange des âmes, Rouage sacré ; Colette du bois (transfert de ses bonus). Les anciens effets des Marionnettes de chair (jouer les déplacements adverses), de la Tour de siège (pion abrité) et du Rail n'ont plus de carte depuis le 12/12/2026 : leur code est resté en sommeil dans le moteur et l'interface (`marionnettes`, `passager`, `rails`), à retirer quand Julian confirmera qu'il n'y revient pas.
+- Pions à statistiques X : posés provisoirement à 0 ATK / 1 PV, puis fixés aussitôt par leur capacité ; s'ils tombent à 0 PV, ils sont éliminés.
+
+### Réponses de Julian du 10/12/2026
+
+Reportées dans les traductions (champ `reponse`, section « Réponses de Julian » de `docs/relecture-effets.md`) et testées dans `tests/cartes/reponses-julian.test.ts` :
+
+- « Piocher une carte » prend la carte du dessus d'un deck au choix ; regarder 3 cartes n'a lieu qu'à la pioche du début de tour.
+- « Perd X PV » (cases infectées) inflige des dégâts ordinaires : Bouclier et Blindé s'appliquent.
+- « Pion » exclut les Empereurs : un effet ne les vise que s'il dit « pion ou Empereur ». Les PV gagnés n'ont pas de plafond. Sans case de déploiement libre, une carte qui invoque ne peut pas être jouée.
+- « Pendant 2 tours » (L'ère d'Héra, L'ère de Filitus) : 2 tours globaux, soit 4 tours de joueur.
+- Privation (ex-Silence) retire tous les mots-clés, y compris ceux donnés par d'autres cartes. Ruth (ex-Première épée) : à égalité de PV, l'ATK est tirée au hasard. Pacte de sang : on choisit un de ses Empereurs (bluff possible) et un Empereur adverse.
+- Statistiques fixées à l'arrivée seulement : Cauchemar (ex-Amalgame des damnés), Le fléau. Trébuchet : doublement aussi contre les pions bâtiments.
+- Plusieurs de ces réponses portaient sur des cartes que Julian a refaites le 12/12/2026 (Percepteur de la dîme, Compagnon d'airain, Titan d'airain, Pacte des trois, Rail…) : elles sont sans objet et leurs tests ont été retirés.
+- Bâtiments à Prière (« Passif : au début de votre tour, gagnez 1 Prière. ») : depuis le 12/12/2026 il en reste un par deck (Remparts de la cité, Autel du sacrifice, Cité des exilés, Baie des confédérés), plus le Marché, bâtiment universel, qui donne des PO et 1 Prière ; Honneur, Cuves de sang, Pâturage éternel et Citadelle des Nuages redonnent 1 / 2 / 3 $.
+- Question restée sans réponse (interprétation proposée appliquée) : Mer des sirènes (ex-Phare des naufrageurs).
+
+### Modifications et réponses de Julian du 12/12/2026
+
+Julian a refait 170 cartes dans l'atelier (noms, coûts, statistiques, textes, types) et créé le jeton Muraille. Tout est reporté dans `data/`, retraduit et testé (224 cartes implémentées, un test par carte). Ses réponses, reportées dans les traductions (champ `reponse`) :
+
+1. Piston de mort : 30 dégâts à tout pion adverse adjacent (4 cases en croix), en continu, dès qu'il s'y trouve (aura `degats_continus`, vérifiée après chaque action ; les Empereurs ne sont pas des pions).
+2. Ödos : un seul actif, vos pions avancent d'une case et les pions adverses reculent d'une case.
+3. Leopold De Ponce : à son arrivée, un faux Leopold apparaît sur une case libre de la zone de déploiement et le joueur désigne en secret lequel est le vrai ; l'adversaire voit deux pions identiques (`vue.ts`). Le faux attaque et utilise l'actif (échange de place) comme le vrai, disparaît aux premiers dégâts subis et meurt si le vrai meurt.
+4. Être du néant : 4 ATK, 3 PV, Vol et Bouclier.
+5. Muraille noire : actif (3 faveurs Khim Tay) qui pose un jeton Muraille comme un pion bâtiment.
+6. Les trois cœurs d'Animenor : « première partie du plateau » = votre moitié (4 rangées).
+7. Tous les jetons Arbre apparaissent comme des pions bâtiments (sauf celui du Chevalier de Filitus, sur sa case, à sa mort).
+8. Mélène : les 3 dégâts autour des Arbres (8 cases autour de chacun) ne touchent que les pions et Empereurs adverses.
+9. Portée L (Etel, Kalvan, Danseuse mécanique, Meerymah) : le pion attaque à un saut de cavalier, par-dessus les pions. Depuis la règle des bâtiments à portée (12/12/2026 au soir), ce saut atteint aussi la rangée de bâtiments.
+10. Marionnettes de chair : tous vos pions, même immobiles, avancent de 3 cases et s'arrêtent au premier obstacle.
+11. Sac de chair : actif, sur n'importe quel pion allié.
+12. Colette du bois : seuls les bonus comptent (ni les soins ni les auras).
+13. Neona Raxh : la cible du dégât est au choix du joueur.
+14. Sanctuaire inviolable : des jetons neufs, autant qu'il y a de place.
+15. Cité des corbeaux : on déclenche l'actif d'un bâtiment adverse en payant son coût, comme s'il était à soi.
+16. Coûts retenus : Vérité 10, Don de mort 4, Rosariel l'enfant maudit 4. Type « Naä Dry » (et non « Naä'Dry ») ; « Darpha », « La Bourde » et « Eraserias » sont voulus.
+
+Règles nouvelles que ces cartes ont amenées (détail dans `docs/briques.md`, section « Mécaniques communes » et ajouts par deck) : faveurs et decks tirés au hasard ; déclencheurs « à la fin de votre tour » et « quand ce pion subit des dégâts » ; bonus de portée ; actif utilisable deux fois par tour (Umburz, Errol) ; trois actifs de bâtiment par tour avec La Bourde ; six déplacements par tour avec l'actif de Silence ; « peut agir de nouveau » (Bête d'Hépo, Meerymah) ; deux actifs sur un pion (Mélène, Kal'Go, Vasile Davorin : un seul des deux par tour) ; prise de contrôle d'un pion (Possession) ; victoire par effet (Désespoir) ; sort qui revient en main (Poison) ; surcoût en PO des cartes adverses (Inflation, Erik De Fontaine).
+
+Interprétations appliquées sans réponse de Julian (44 traductions `a_relire`, listées avec leur question dans `docs/relecture-effets.md`), dont : « à la fin du tour » = la fin de son propre tour (Mur, Sirius Brimstone) ; Désespoir fait gagner au début du prochain tour de son propriétaire s'il est encore en jeu ; Le pirate aux fleurs passe derrière sa cible si la case est libre ; Âpreté tire un mot-clé qu'elle n'a pas ; Temple des Dix donne autant de faveurs d'un seul autre deck ; Saa Vie invoque un pion au hasard du cimetière ; Scarification vise un de ses Empereurs au choix ; Inflation dure jusqu'à son prochain tour ; Ymrid, premier Huvry'Or ne gagne +15/+15 qu'une fois ; Inversement échange ATK et PV actuels ; Privation est définitive ; Possession est définitive et ne vise pas un Empereur ; « votre Empereur » = un de vos Empereurs au choix.
+
+Cartes universelles et quêtes (modifications de Julian du 12/12/2026 au soir, reportées de l'atelier) :
+
+- 12 cartes universelles refaites, dont 5 renommées (leur `id` garde l'ancien nom) : Bandages (`universelles-bandages-de-campagne`), Prière ouverte (`universelles-emissaire-des-quatre-cours`), Père Saltim (`universelles-le-connetable`), Marché ambulant (`universelles-marche-aux-armes`), Marché (`universelles-place-d-armes`), Puissance divine (`universelles-tribut-des-quatre-royaumes`). Mercenaire 4 ATK / 3 PV, 2 H V. Avant-poste : portée 8 H V D, et vos pions peuvent être déployés sur les 4 cases adjacentes (il ne retire plus Camouflage). Catapulte : 1 H, portée 3-6 V. Bélier de siège : 2 ATK / 5 PV, 3 V, portée 1 V. Assassin royal : +9 dégâts aux Empereurs. Garde du corps : 2 H V.
+- Deux sorts renommés : Œil de Filitus (`filitus-perfection`, ex-Croissance) et Œil de Khim Tay (`khim-tay-grand-oubli`, ex-Puissance de Darpha).
+- Deux cartes Récompense : Isunis - La Darpha perdue et La compagnie de la Rose Ardente. Julian les a saisies comme des pions 1 ATK / 1 PV (1 H V, portée 1 H V), sans préfixe devant leur texte : elles sont jouées comme des pions dont l'effet a lieu « à son arrivée ». À confirmer : ce sont peut-être des sorts (les valeurs 1 / 1 sont celles du formulaire).
+- Interprétations appliquées, à confirmer (traductions `a_relire`) : Prière ouverte, « 4 faveurs aléatoires » = quatre tirages séparés ; Père Saltim, 10 faveurs d'un seul deck tiré au hasard, 2 cartes de decks tirés un par un, un seul des deux actifs par tour ; Avant-poste : ses cases valent pour les pions posés depuis la main, pas pour les jetons invoqués ; La compagnie de la Rose Ardente : les quatre pions invoqués sont neufs et ne sont pas des cartes (éliminés, ils disparaissent), et s'il manque des cases les premiers du texte arrivent ; Isunis : le joueur choisit lequel de ses Empereurs, le bonus est définitif.
+- La Catapulte garde la ligne « ne peut pas attaquer un pion adjacent », que sa portée 3-6 V rend inutile : à retirer si Julian le confirme.
+- Tests : les tests des autres cartes ne se servent plus du Mercenaire comme pion sans effet, mais d'un pion témoin aux caractéristiques fixes (`TEMOIN` dans `tests/aide.ts` : 2 ATK, 2 PV, 2 V, portée 1 H V), pour qu'une carte modifiée par Julian ne casse que son propre test.
+
+Deux constats, dont un tranché :
+
+- Trébuchet (déplacement `1 H`, portée `7-8 H V`) : tranché par Julian le 12/12/2026 au soir (« tous les pions doivent pouvoir infliger des dégâts aux bâtiments s'ils sont à portée »). La rangée de bâtiments compte comme une rangée de plus : le Trébuchet vise le bâtiment de sa colonne à 8 cases depuis sa rangée 1 et à 7 depuis sa rangée 2. Voir « Bâtiments ».
+- Triangle de base de Filitus : le Guerrier est maintenant Blindé, l'Archer (2 ATK) ne le bat plus (0 % en duel). Les tests `tests/triangle.test.ts` et `tests/armees.test.ts` le constatent.
+
+## Choix pour la première version en ligne
+
+- Navigateur d'abord ; une version téléchargeable viendra plus tard en emballant la même application.
+- Parties à 2 joueurs, en direct. Chrono par tour désactivé par défaut ; réglable dans le salon avant le début de la partie. Il est affiché mais ne termine pas encore le tour.
+- Cartes sans illustration pendant les tests : un aplat à la couleur du deck en tient lieu.
+- Joueurs : un petit groupe de testeurs adultes invités, sans comptes publics (accès par lien ou code de partie).
+- Outils de test indispensables : journal, annulation, mode bac à sable (poser n'importe quelle carte, se donner des ressources).
+
+## Décisions tranchées
+
+Les points ouverts de la première version ont été tranchés avec Julian le 10/12/2026 et reportés dans les règles ci-dessus :
+
+1. Riposte : elle s'applique même si le défenseur meurt de l'attaque (dégâts simultanés).
+2. Une case détruite bloque les déplacements, pas la ligne de tir.
+3. Main de départ : 3 pioches normales (regarder 3, garder 1), le premier joueur fait les siennes d'un coup, puis le second (décision du 10/12/2026 au soir).
+4. Chrono par tour désactivé par défaut, activable et réglable (affiché seulement : il ne termine pas le tour).
+5. Si les deux vrais Empereurs meurent en même temps : match nul.
+6. Les jetons comptent comme des pions pour les effets « X = nombre de pions ».
+7. Magnétique ne bloque que les pions adverses adjacents.
+
+Le code doit garder ces choix faciles à changer (options de règles), pour pouvoir les réviser après les tests.
+
+## Points à surveiller en test
+
+1. Actifs « pour ce tour » (Tour, Sarar et Temple de Khim Tay) : avec le tour libre, ils servent de nouveau (activer la Tour, puis attaquer deux fois). En tour par phases, ils tombent après la phase où ils servent et le jeu le signale.
+2. Loup Le Baud (ex-Lame furtive) et Etel Lefeuvre-Lelenya (ex-Mage des cendres) n'ont pas de plafond à leur gain d'ATK.
+3. Sarar apparaissait aussi dans l'ancien onglet Renanda ; elle n'existe que dans Khim Tay.
+4. Le prototype `reference/plateau-de-test.html` suit d'anciennes interprétations (Riposte au contact seulement, adjacence sur 8 cases, Magnétique sur 8 cases) : il ne fait pas foi pour ces règles.
+5. Triangle de base contre une IA prudente : avec l'IA « agressive » (qui fonce), les duels retrouvent la simulation (Guerrier bat Chevalier et Chevalier bat Archer à 100 %, Archer bat Guerrier à 85 %). Avec une IA qui évite les lignes de tir, le Guerrier bat l'Archer 93 % du temps : il reste hors de portée puis frappe. À observer avec de vrais joueurs.
+
+6. Batailles de petites armées (`npm run armees`) : l'IA n'utilise pas les actifs, ne déclenche pas les effets « à l'arrivée » et ne regarde qu'un coup en avant. Depuis le 12/12/2026, les pions du triangle de chaque deck ont tous un effet (mort, élimination, mots-clés) que l'IA n'exploite pas toujours : les triangles ne s'y retrouvent plus proprement. Les chiffres servent à comparer des compositions, pas à juger seuls une carte.
+7. Prières (les relances du 10/12/2026 au soir), interprétations à confirmer : les bâtiments à Prière en donnent 1 quel que soit leur niveau (les améliorer ne sert donc plus à rien) ; la production (dont les Prières) a lieu avant la pioche, si bien qu'une Prière produite sert dès ce tour.
+
+Cartes à tester en priorité (12/12/2026) : Désespoir (victoire à 30 faveurs), Piston de mort, Leopold De Ponce et son double, Possession (3 faveurs pour prendre n'importe quel pion), Don de mort, Meerymah (rejoue après chaque élimination), Ymrid, premier Huvry'Or (+15/+15), Sanctuaire inviolable avec les Arbres, Eraserias avec les soins, Pacte de sang avec Amélia Rasdera et l'Autel du sacrifice, Rouage sacré, Zajaex'us, la Tour de Khim Tay.
+
+## Direction artistique
+
+Validée par Julian et appliquée le 11/12/2026 : « encre et parchemin ». Elle est figée dans `docs/direction-artistique/` ; toute modification visuelle doit la suivre.
+
+- Règles : `docs/direction-artistique/CHARTE.md`, à lire avant tout travail sur l'interface, les cartes, les pions, le plateau ou les écrans.
+- Référence visuelle : `maquettes/png/` (à regarder) et `maquettes/svg/` (positions, tailles et couleurs exactes). En cas de doute, la maquette fait foi.
+- Couleurs : uniquement celles de `tokens/tokens.css`, reprises en variables CSS dans `src/interface/style.css`. Aucune couleur inventée.
+- Polices : IM Fell English SC (titres, noms, boutons, libellés) et EB Garamond (texte ; chiffres en 700 avec `font-feature-settings: 'lnum'`), servies depuis `src/interface/polices/`.
+- Éléments graphiques : `src/interface/dessin.ts` reproduit la construction des fonctions de `sources/` (carte, dos, pion, bâtiment, sceau, pièce, médaillons, icônes des mots-clés et des divinités, plateau, logo). Y ajouter un élément plutôt que de le dessiner ailleurs.
+
+Règles qui ne se discutent pas :
+
+- Pions : jetons ronds vus du dessus, bordure à la couleur de la divinité, intérieur ivoire (joueur 1) ou ébène (joueur 2), icônes de mots-clés au centre, attaque à 9 h, PV à 3 h. Jamais de pièces d'échecs, jamais d'icône de divinité dans le pion.
+- Bâtiments : même jeton en carré arrondi, niveau en 3 losanges en haut, PV à droite.
+- Plateau M4 en 2D, dalles de pierre sombre gravées d'or, sans damier.
+- Interface de partie sans indicateur d'étapes du tour.
+- Cartes : coût en colonne en haut à gauche (4 jetons au plus), attaque en bas à gauche (fer et épées), PV en bas à droite (rouge), pas de numéro de collection. La charte disait aussi « pas de citation » : Julian a demandé le 12/12/2026 un texte d'ambiance en italique au bas de la carte, qui prime (écart voulu).
+- Actif utilisable : halo doré léger ; on l'active en cliquant l'icône de l'actif de la grande carte à gauche ; une fois utilisé, il est grisé.
+- Si une donnée du jeu n'entre pas dans la maquette (nom très long, plus de 4 coûts, texte trop long), le signaler à Julian plutôt que d'improviser. Au 11/12/2026, une seule carte est dans ce cas : le nom « Dalpha, enfant de la destruction » descend à 11 au lieu de 12. Écart voulu par Julian le même jour : le texte des cartes est plus grand et plus gras que sur la maquette (voir « Lisibilité » plus haut).
+
+Ce que la charte ne prévoyait pas et qui a été ajouté dans son esprit, à valider par Julian : la place et la couleur du texte d'ambiance des cartes (et le filet qui le sépare du texte d'un sort), la pastille de Prière (c'est l'ancienne pastille de relance, étain et flèche, inchangée), le liseré de rareté des cartes (argent pour Rare, or et étoiles pour Épique), l'ouverture du paquet à la pioche (explosion, halo d'argent ou d'or), la pastille du zoom du plateau, l'anneau rouge en pointillé des cibles qu'on atteint en avançant, les ressources à droite du plateau, la plaque, l'icône, le bandeau et le panneau des quêtes (en jeu, une carte Récompense est dessinée comme une autre carte, sans marque), l'étoile d'or des cartes « Récompense » et les plaques des quêtes (atelier seulement), la grille d'une distance « 2-4 » (cases proches vides), la carte de l'Empereur et celles des jetons, les pions larges, les repères du plateau, le dos de la main adverse par deck d'origine, l'entrée « Jouer seul (test) » du menu, les marques des Empereurs (étoile, masque, rubans « Vrai » et « Leurre »), les mêmes rubans sur Leopold De Ponce et son double (pour leur propriétaire seulement), les flèches et les cercles de l'historique et du glisser-déposer (vert des cases de déplacement, rouge des cibles, or de l'interface). La musique et le choix de la langue des maquettes d'options n'existent pas.
+
+
+## Avant une diffusion publique
+
+- Détenir les droits de toutes les illustrations utilisées.
+- Comptes joueurs : se conformer au RGPD.

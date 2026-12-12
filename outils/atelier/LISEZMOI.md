@@ -1,0 +1,93 @@
+# Atelier des cartes
+
+Page à part, publiée hors du jeu comme artefact claude.ai, où Julian lit et modifie les cartes. Elle dessine chaque carte avec le code du jeu (`src/interface/carte.ts`, `style.css`) : tri, filtres, recherche, et une fiche où tous les champs de l'export se modifient, avec un aperçu « dans le jeu / modifiée ». On y crée aussi des cartes, des cartes « Récompense » et des jetons, et l'onglet « Quêtes » sert à écrire les quêtes.
+
+Les modifications ne touchent pas le jeu. Elles sont enregistrées dans la base de l'artefact, collection `modifs`, un document par carte :
+
+```json
+{ "id": "hera-zajaex-us", "nom": "Zajaex'us", "champs": { "cout_faveurs": { "hera": 3 } }, "avant": { "cout_faveurs": { "hera": 5 } }, "modifie_le": "2026-12-10T21:44:00.000Z" }
+```
+
+Une carte qui a un document porte l'étiquette « ✎ Modifiée ». « Revenir à la carte du jeu » supprime son document.
+
+## Jetons
+
+Texte d'ambiance (12/12/2026) : chaque fiche, carte ou jeton, a un champ « Texte d'ambiance » (`ambiance`). Il est dessiné en italique au bas de la carte (entre les médaillons d'un pion, à gauche des PV d'un bâtiment, sous le texte d'un sort) et n'a aucun effet sur le jeu. Il part d'une taille de 13 et se réduit s'il est long : une ou deux lignes courtes se lisent bien. Au report, `appliquer.ts` l'écrit dans le fichier de la carte (un texte vide retire le champ) et dans la dernière colonne du CSV ; aucune traduction n'est à revoir.
+
+Les 6 jetons de `data/cartes/jetons.json` (Araignée, Zal'Dry, Être du néant, Arbre, Milicien, Muraille) sont aussi dans l'atelier : puce « Jeton » du filtre des catégories, ou recherche « jeton » / « token ». Ils sont dessinés comme sur le plateau (sans coût ni texte) et rangés après les cartes de leur deck. Leur fiche propose les champs d'un jeton : nom, deck, types, ATK, PV, déplacement, portée, mots-clés (champ `mots_cles`, ajouté le 12/12/2026 : l'Être du néant a Vol et Bouclier) et « Invoqué par » (une carte par ligne, car des noms de cartes contiennent une virgule). Leur document dans `modifs` a la même forme que celui d'une carte, avec l'`id` du jeton (`jeton-goule`).
+
+Le jeu lit, pour un jeton, son nom, ses statistiques, ses types et ses mots-clés. Le champ `tir_allie_par_dessus` de la Muraille (les pions de son propriétaire tirent par-dessus) ne se modifie pas dans l'atelier. Les cartes désignent leur jeton par son `id` dans leurs traductions : renommer un jeton ne casse donc aucun effet, mais le texte des cartes qui le citent (et leur champ `invoque_par`) est à revoir ; `appliquer.ts` le signale.
+
+## Créer une carte, une carte Récompense ou un jeton
+
+Bouton « Nouvelle carte » (demande de Julian du 11/12/2026) : on choisit ce qu'on crée, un nom, un deck (la couleur de la carte) et, sauf pour un jeton, la catégorie (Pion, Sort, Bâtiment). La fiche s'ouvre ensuite comme pour une carte du jeu. La carte porte l'étiquette « + Nouvelle » ; « Supprimer cette carte » efface son document.
+
+| Genre | `id` | Destination au report |
+| --- | --- | --- |
+| Carte d'un deck (`carte`) | `<deck>-<nom>` | `data/cartes/<deck>.json` : le jeu la lit aussitôt. |
+| Carte Récompense (`recompense`) | `recompense-<nom>` | `data/cartes/recompenses.json` (créé au besoin) : le jeu ne le lit pas encore, et il n'est pas dans le CSV. |
+| Jeton (`jeton`) | `jeton-<nom>` | `data/cartes/jetons.json`. |
+
+L'`id` est formé une fois, à la création, et ne change plus quand on renomme la carte. Le document d'une carte créée porte `nouvelle: true`, son `genre` et tous ses champs (pas seulement ceux qui changent) :
+
+```json
+{ "id": "recompense-erarerias", "nom": "Erarerias", "nouvelle": true, "genre": "recompense", "champs": { "nom": "Erarerias", "deck": "Héra", "categorie": "Pion", "atk": 6, "pv": 12, "…": "…" }, "avant": {}, "modifie_le": "2026-12-11T18:21:57.383Z" }
+```
+
+Une carte « Récompense » est une carte qu'on n'obtient que par une quête : elle garde sa nature (Pion, Sort ou Bâtiment) pour être dessinée, et le filtre des catégories a une puce « Récompense ». Elle porte une étoile d'or au coin de sa tuile (aspect provisoire : la charte ne prévoit rien pour ces cartes). Sans traduction, les mots-clés d'une carte créée ou d'une récompense sont lus dans les lignes « Passif : Vol, Riposte. » de son texte.
+
+## Distances « de 2 à 4 cases »
+
+Un déplacement ou une portée peut avoir un minimum : `2-4 H V` (on peut aussi écrire `2 à 4 H V`). La fiche traduit la notation en clair sous le champ, la grille de la carte laisse vides les cases trop proches et affiche « 2-4 ». Le moteur l'applique (`src/moteur/notation.ts`, `geometrie.ts`) : un pion ne peut pas s'arrêter ni viser plus près que le minimum ; un pion plus proche arrête quand même le déplacement et la ligne de tir (interprétation, à confirmer par Julian). Aucune carte du jeu ne s'en sert tant que Julian n'en modifie pas une.
+
+## Quêtes
+
+Onglet « Quêtes » (`quetes.ts`) : Julian y écrit ses quêtes. Depuis le 12/12/2026, le jeu les joue : il lit `data/quetes.json` (`src/moteur/quetes.ts`) et les cartes Récompense de `data/cartes/recompenses.json` (traduites dans `data/effets/recompenses.json`). Une quête modifiée dans l'atelier n'entre dans le jeu qu'après son report (ci-dessous). Idée de Julian (11/12/2026) : une quête reste cachée jusqu'à ce qu'une de ses cartes soit jouée, elle apparaît alors aux deux joueurs avec ce qu'il reste à jouer, et donne sa récompense (un pion, un sort ou un bâtiment puissant) une fois terminée.
+
+Chaque quête est un document de la collection `quetes` de la base de l'artefact (document complet, réécrit à chaque enregistrement) :
+
+```json
+{
+  "id": "quete-les-enfants-de-la-prophetie", "nom": "Les enfants de la prophétie", "texte": "",
+  "cartes": [
+    { "id": "khim-tay-dalpha-enfant-de-la-destruction", "nom": "Dalpha, enfant de la destruction", "revele": true },
+    { "id": "khim-tay-lila-l-enfant-perdue", "nom": "Lila, l'enfant perdue", "revele": true },
+    { "id": "hera-rosariel-mere-des-goules", "nom": "Rosariel, mère des goules", "revele": true }
+  ],
+  "condition": "", "recompenses": [{ "id": "recompense-erarerias", "nom": "Erarerias" }], "recompense_texte": "", "note": "",
+  "modifie_le": "2026-12-11T18:22:03.000Z"
+}
+```
+
+`cartes` : les cartes à jouer au cours de la partie ; `revele` : jouer cette carte fait apparaître la quête (coché par défaut). `condition` : texte libre, pour une quête qui demande autre chose qu'une liste de cartes. `recompenses` : les cartes obtenues (une carte Récompense, ou n'importe quelle carte ou jeton) ; `recompense_texte` : précisions en texte libre. Les cartes sont citées par leur `id` ; le nom enregistré sert à lire la quête si la carte disparaît.
+
+Les documents `quetes` restent dans la base : c'est là que Julian les relit et les corrige. Pour les reporter dans le jeu : lire la collection (`db_list`), l'enregistrer en tableau dans un fichier, puis `node --experimental-strip-types outils/atelier/appliquer.ts --quetes quetes.json` écrit `data/quetes.json`. Le jeu ne suit qu'une quête qu'il sait vérifier (au moins une carte à jouer et une carte Récompense, des `id` connus, pas de `condition` en texte libre) : `node outils/verifier-effets.mjs` signale les autres. Une carte Récompense créée ou changée demande sa traduction dans `data/effets/recompenses.json` et son test dans `tests/cartes/recompenses.test.ts`. Ne jamais supprimer un document `quetes` sans que Julian le demande.
+
+## Construire et publier
+
+```bash
+npm run atelier
+```
+
+Construit `dist-atelier/` : `index.html`, `assets/`, et `cartes.json` (les cartes et les jetons de `data/cartes`, avec la largeur et les mots-clés lus dans `data/effets`, puis les cartes de `data/cartes/recompenses.json` s'il existe). On publie ces fichiers sur l'artefact existant (slug noté dans `docs/feuille-de-route.md`), en mode `replace` pour retirer les anciens `assets/`.
+
+La base de l'artefact déclare deux collections, `modifs` et `quetes`, toutes deux lisibles par qui voit la page et modifiables par Julian seul (`{"path":"modifs","read":"view","write":"admin"}`, `{"path":"quetes","read":"view","write":"admin"}`), plus la capacité `ui`. Avant de redéclarer les capacités, lire la déclaration en place et la reprendre en entier.
+
+## Reporter les modifications dans le jeu (quand Julian le demande)
+
+1. Lire la collection `modifs` de l'artefact (outil `db_list`), et l'enregistrer en tableau `[{ id, champs, modifie_le }]` dans un fichier (garder `nouvelle` et `genre` pour les cartes créées, et `modifie_le` pour noter le document comme reporté).
+2. `node --experimental-strip-types outils/atelier/appliquer.ts modifs.json` : met à jour `data/cartes/*.json` (dont `jetons.json` et `recompenses.json`), ajoute les cartes créées, réécrit `data/toutes-les-cartes.csv` (qui ne contient ni les jetons ni les récompenses), et liste les cartes dont l'effet a changé, les cartes ajoutées à un deck et les jetons renommés.
+3. Pour chaque effet changé : revoir la traduction dans `data/effets/<deck>.json`, puis `node outils/verifier-effets.mjs --rapport` et `--empreintes` ; adapter ou compléter le test de la carte dans `tests/cartes/`. Pour chaque carte ajoutée à un deck : écrire sa traduction et son test, et revoir ce qui compte les cartes (224 modèles, 52 par deck, 130 cartes par deck en partie : tests, `CLAUDE.md`, livret des règles). Un jeton créé ne sert au jeu que lorsqu'une carte l'invoque par son `id` dans sa traduction. Une carte Récompense attend le système de quêtes.
+4. `npm test`, `npm run suivi`, commit et push.
+5. Reconstruire et republier l'atelier (`npm run atelier`) : les cartes reportées perdent leur étiquette « Modifiée » (voir « Documents déjà reportés »).
+6. Rappeler à Julian de reporter les changements dans son tableur, qui reste la source de vérité.
+
+## Documents déjà reportés
+
+Depuis que l'atelier est public, une session de Claude ne peut plus effacer de document de sa base (constaté le 12/12/2026 : la suppression est irréversible, le service la refuse ; ne pas réessayer, ne pas vider les documents à la place). Les documents reportés restent donc dans la collection `modifs`, et c'est le dépôt qui dit lesquels sont déjà dans le jeu :
+
+- `outils/atelier/reportees.json` : `{ "<id>": "<modifie_le>" }`, un couple par document reporté. `appliquer.ts` y note chaque document qu'il applique et saute, à la lecture suivante, un document déjà noté avec la même date.
+- `npm run atelier` copie cette liste dans `cartes.json` ; la page ignore un document dont la date est celle de la liste : la carte se lit telle qu'elle est dans le jeu, sans étiquette « Modifiée ». Dès que Julian modifie de nouveau la carte, son document est réécrit avec une nouvelle date et compte de nouveau.
+- Conséquence : ne jamais retirer une ligne de `reportees.json` sans raison, sinon l'ancien document réapparaît comme une modification en attente (avec les valeurs d'avant les corrections faites au report).
+
+Julian, lui, peut toujours effacer un document depuis la page (« Revenir à la carte du jeu », « Supprimer cette carte »).

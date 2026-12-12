@@ -1,0 +1,266 @@
+/*
+  ERASER · Game card — direction artistique « encre et parchemin » (docs/direction-artistique/CHARTE.md).
+  Ce fichier : jetons de couleur de la charte (tokens/tokens.css, recopiés tels quels), polices, socle de l'interface
+  sombre (plaques de pierre, puces, boutons de bronze), cartes, dos, jetons, infobulles et loupe.
+  Il sert aussi à l'atelier des cartes. L'écran de partie est dans partie.css, les menus et écrans dans ecrans.css.
+*/
+@font-face { font-family: 'IM Fell English SC'; src: url(./polices/im-fell-english-sc-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-400-italic.woff2) format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-700-normal.woff2) format('woff2'); font-weight: 700; font-display: swap; }
+/* Graisse 500 : le texte des cartes, plus lisible en petit que la 400. */
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-500-normal.woff2) format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-500-italic.woff2) format('woff2'); font-weight: 500; font-style: italic; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-ext-500-normal.woff2) format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-ext-500-italic.woff2) format('woff2'); font-weight: 500; font-style: italic; font-display: swap; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-ext-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-ext-400-italic.woff2) format('woff2'); font-weight: 400; font-style: italic; font-display: swap; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'EB Garamond'; src: url(./polices/eb-garamond-latin-ext-700-normal.woff2) format('woff2'); font-weight: 700; font-display: swap; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  /* Socle */
+  --parchemin: #E4D6B6; --parchemin-clair: #EFE5CC; --parchemin-fonce: #D9C8A2;
+  --papier-use: #B9A57C; --sepia: #7A4B22; --encre: #1E1712;
+
+  /* Divinités : clair / base / foncé */
+  --khim-tay-clair: #B9A9B4; --khim-tay: #4E3570; --khim-tay-fonce: #2A1C3E;
+  --hera-clair: #C9A196; --hera: #7D1F28; --hera-fonce: #431015;
+  --filitus-clair: #B2B48E; --filitus: #42612A; --filitus-fonce: #233517;
+  --renanda-clair: #A9B4A2; --renanda: #1F5A5E; --renanda-fonce: #0F3033;
+  --universelles-clair: #C7AE8E; --universelles: #6B4A2E; --universelles-fonce: #3A2817;
+
+  /* Fonctionnelles */
+  --grille-deplacement: #42612A; --grille-portee: #7D1F28;
+  --or-piece: radial-gradient(circle at 35% 30%, #ECD08A 0%, #B08A3A 60%, #6E4F18 100%);
+  --or-bijou: linear-gradient(135deg, #F4DD96 0%, #C49A3E 50%, #6E4F18 100%);
+  --bronze: linear-gradient(135deg, #C08A52 0%, #7A4B22 55%, #3E2208 100%);
+  --fer: linear-gradient(135deg, #6E6A62 0%, #2A2622 100%);
+  --rouge-pv: linear-gradient(135deg, #B0404A 0%, #4A0E14 100%);
+  --etain: linear-gradient(135deg, #B4AEA4 0%, #7F786E 50%, #4F4A43 100%);
+  --argent: linear-gradient(135deg, #F2F4F5 0%, #B9C1C7 50%, #6F7A82 100%);
+  --acier-lame: linear-gradient(90deg, #8F897D 0%, #ECE7DA 45%, #7A7468 100%);
+
+  /* Pions : intérieur selon le joueur */
+  --pion-ivoire: radial-gradient(circle at 38% 32%, #FFFAF0 0%, #E8DBBB 55%, #A8935F 100%);
+  --pion-ebene: radial-gradient(circle at 38% 32%, #7A6556 0%, #33281F 55%, #0C0807 100%);
+  --icone-sur-ivoire: #2A2018; --icone-sur-ebene: #E4D6B6;
+
+  /* Interface sombre (menu, écrans, partie) */
+  --ui-fond: #15110E; --ui-or: #C9A96A; --ui-or-clair: #F4DD96; --ui-pierre: #2E2925; --ui-pierre-survol: #4A4038; --ui-puce: #1A1714;
+  --ui-texte: #D9CDB4; --ui-texte-secondaire: #A8936A; --ui-texte-desactive: #6E6458; --ui-texte-sur-bronze: #FFF4DC;
+  --halo-actif: radial-gradient(circle, rgba(244, 221, 150, .75) 0%, rgba(244, 221, 150, .25) 60%, rgba(244, 221, 150, 0) 100%);
+  --actif-utilise: #8A7F70;
+
+  /* Typographies */
+  --police-titre: 'IM Fell English SC', serif;
+  --police-texte: 'EB Garamond', serif;
+
+  /* Dérivés de l'interface (mêmes teintes, en transparence) */
+  --filet: rgba(201, 169, 106, .45);
+  --filet-doux: rgba(201, 169, 106, .22);
+  --ombre: rgba(0, 0, 0, .55);
+  --lueur-or: rgba(244, 221, 150, .55);
+  --vert-case: rgba(66, 97, 42, .62);
+  --rouge-case: rgba(125, 31, 40, .62);
+  --aisance: cubic-bezier(.2, .8, .2, 1);
+  --zoom-cartes: 1;
+
+  /* Anciens noms, encore lus par l'atelier des cartes */
+  --texte: var(--ui-texte); --doux: var(--ui-texte-secondaire); --or: var(--ui-or); --bord: var(--filet-doux);
+  --panneau: var(--ui-pierre); --titre: var(--police-titre); --vert: var(--filitus-clair); --cible: var(--hera-clair);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: clamp(13px, 0.52vw + 0.52vh + 4px, 20px); }
+body {
+  margin: 0; min-height: 100vh; color: var(--ui-texte); font-family: var(--police-texte); font-size: 1.08rem; line-height: 1.35;
+  background: var(--grain-sombre, none), radial-gradient(ellipse at 50% 42%, #2a211a 0%, #15110e 55%, #0b0807 100%) fixed; background-color: var(--ui-fond);
+  font-feature-settings: 'lnum'; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+h1, h2, h3 { font-family: var(--police-titre); font-weight: 400; letter-spacing: .04em; margin: 0; color: var(--ui-or-clair); }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1.1rem; color: var(--ui-or); }
+p { margin: 0; }
+a { color: var(--ui-or-clair); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+::selection { background: rgba(201, 169, 106, .35); }
+* { scrollbar-width: thin; scrollbar-color: var(--ui-pierre-survol) transparent; }
+:focus-visible { outline: 2px solid var(--ui-or-clair); outline-offset: 2px; }
+.meta { color: var(--ui-texte-secondaire); font-size: .92em; font-style: italic; }
+.chargement { padding: 3rem; text-align: center; font-family: var(--police-titre); color: var(--ui-or); letter-spacing: .08em; }
+
+/* ------------------------------------------------------------------ plaques de pierre, puces, boutons */
+.plaque {
+  background: var(--ui-pierre); border: 1px solid var(--filet); border-radius: 5px;
+  box-shadow: inset 0 0 0 3px var(--ui-pierre), inset 0 0 0 4px var(--filet-doux), 0 .5rem 1.4rem var(--ombre);
+}
+.bouton {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45em; padding: .5em 1.15em; min-height: 2.35em;
+  font-family: var(--police-titre); font-size: 1rem; letter-spacing: .06em; line-height: 1.1; text-decoration: none; white-space: nowrap;
+  color: var(--ui-texte); background: var(--ui-pierre); border: 1px solid var(--filet); border-radius: 4px;
+  box-shadow: inset 0 0 0 2px var(--ui-pierre), inset 0 0 0 3px var(--filet-doux), 0 .2rem .5rem rgba(0, 0, 0, .4);
+  transition: background-color .18s ease, color .18s ease, transform .18s var(--aisance), box-shadow .18s ease, filter .18s ease;
+}
+.bouton:hover:not(:disabled) { background: var(--ui-pierre-survol); color: var(--ui-or-clair); transform: translateY(-1px); box-shadow: inset 0 0 0 2px var(--ui-pierre-survol), inset 0 0 0 3px var(--filet), 0 .35rem .9rem rgba(0, 0, 0, .5), 0 0 .9rem rgba(244, 221, 150, .12); }
+.bouton:active:not(:disabled) { transform: translateY(1px); }
+.bouton:disabled { color: var(--ui-texte-desactive); cursor: default; border-color: var(--filet-doux); box-shadow: none; }
+.bouton.principal {
+  color: var(--ui-texte-sur-bronze); background: var(--bronze); border-color: var(--encre);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 220, .28), 0 .25rem .7rem rgba(0, 0, 0, .5); text-shadow: 0 1px 1px rgba(0, 0, 0, .5);
+}
+.bouton.principal:hover:not(:disabled) { background: var(--bronze); color: #fff; filter: brightness(1.14); box-shadow: inset 0 0 0 1px rgba(255, 244, 220, .45), 0 .4rem 1rem rgba(0, 0, 0, .55), 0 0 1.2rem rgba(244, 221, 150, .28); }
+.bouton.principal:disabled { background: var(--ui-pierre); color: var(--ui-texte-desactive); text-shadow: none; filter: none; }
+.bouton.petit { font-size: .86rem; padding: .3em .7em; min-height: 1.9em; }
+.bouton.discret { background: transparent; box-shadow: none; border-color: transparent; color: var(--ui-texte-secondaire); }
+.bouton.discret:hover:not(:disabled) { background: rgba(46, 41, 37, .8); border-color: var(--filet-doux); box-shadow: none; }
+.puce {
+  display: inline-flex; align-items: center; gap: .35em; padding: .22em .8em; border-radius: 999px; font-size: .95rem; line-height: 1.2;
+  color: var(--ui-texte); background: var(--ui-puce); border: 1px solid var(--filet-doux); transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+button.puce:hover:not(:disabled) { border-color: var(--filet); color: var(--ui-or-clair); }
+.puce.active, .puce[aria-pressed="true"] { background: var(--bronze); color: var(--ui-texte-sur-bronze); border-color: var(--encre); }
+.champ, input[type=text], input[type=search], input[type=number], select, textarea {
+  background: var(--ui-puce); border: 1px solid var(--filet-doux); border-radius: 4px; padding: .35em .6em; color: var(--ui-texte);
+}
+input[type=number].x { width: 4.2em; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sur-titre { font-family: var(--police-titre); font-size: .9rem; letter-spacing: .14em; color: var(--ui-texte-secondaire); }
+.filet-orne { display: flex; align-items: center; gap: .7rem; color: var(--ui-or); }
+.filet-orne::before, .filet-orne::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--filet)); }
+.filet-orne::after { background: linear-gradient(270deg, transparent, var(--filet)); }
+
+#notification {
+  position: fixed; left: 50%; bottom: 1.4rem; z-index: 120; translate: -50% 1rem; max-width: min(40rem, 92vw); padding: .6rem 1.3rem; text-align: center;
+  background: var(--ui-puce); color: var(--ui-or-clair); border: 1px solid var(--filet); border-radius: 5px; box-shadow: 0 .6rem 2rem #000;
+  opacity: 0; pointer-events: none; transition: opacity .25s ease, translate .25s var(--aisance);
+}
+#notification.visible { opacity: 1; translate: -50% 0; }
+
+/* ------------------------------------------------------------------ icônes */
+.icone-ressource, .icone-mot-cle, .icone-divinite, .icone-rarete { display: inline-block; width: 1.5em; height: 1.5em; vertical-align: -.35em; flex: none; overflow: visible; }
+.mot-cle-icone { display: inline-grid; place-items: center; cursor: help; }
+.logo-eraser { display: block; width: 100%; height: auto; overflow: visible; }
+
+/* ------------------------------------------------------------------ cartes (repère de 320 × 448, unité --u) */
+.carte-jeu {
+  --l: 10rem; position: relative; display: block; flex: none; width: var(--l); aspect-ratio: 320 / 448; container-type: inline-size;
+  border-radius: 4.69% / 3.35%; text-align: left; user-select: none; color: var(--encre);
+  box-shadow: 0 .15rem .35rem rgba(0, 0, 0, .5), 0 .5rem 1.2rem rgba(0, 0, 0, .35);
+}
+.carte-jeu > * { --u: .3125cqw; }
+.carte-jeu .dessin-carte, .dos-carte .dessin-dos { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.carte-jeu .grain {
+  position: absolute; inset: 2.23% 3.125%; border-radius: 2% / 1.4%; pointer-events: none;
+  background-image: var(--grain-parchemin, none); background-size: 62.5% auto;
+}
+.carte-jeu .nom {
+  position: absolute; left: calc(72 * var(--u)); top: calc(22 * var(--u)); width: calc(196 * var(--u)); height: calc(26 * var(--u));
+  display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; pointer-events: none;
+  font-family: var(--police-titre); font-size: calc(var(--taille, 18) * var(--u)); letter-spacing: calc(1 * var(--u)); line-height: 1;
+  color: var(--parchemin-clair); text-shadow: 0 calc(1 * var(--u)) calc(1 * var(--u)) rgba(0, 0, 0, .45);
+}
+.carte-jeu .nom > span { display: inline-block; flex: none; padding-top: .06em; }
+.carte-jeu .type {
+  position: absolute; left: calc(64 * var(--u)); top: calc(51 * var(--u)); width: calc(204 * var(--u)); height: calc(17 * var(--u)); overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; text-align: center; pointer-events: none;
+  font-family: var(--police-texte); font-style: italic; font-weight: 500; font-size: calc(13.5 * var(--u)); line-height: calc(17 * var(--u)); color: #2e2114;
+}
+.carte-jeu .texte {
+  position: absolute; left: calc(29 * var(--u)); width: calc(262 * var(--u)); top: calc(300 * var(--u)); height: calc(96 * var(--u));
+  display: flex; flex-direction: column; justify-content: center;
+  font-family: var(--police-texte); font-weight: 500; font-size: calc(var(--taille, 16) * var(--u)); line-height: 1.2; color: #120c07;
+}
+.carte-jeu.gabarit-sort .texte { top: calc(248 * var(--u)); height: calc(176 * var(--u)); }
+.carte-jeu.gabarit-batiment .texte { top: calc(248 * var(--u)); height: calc(148 * var(--u)); }
+/* Texte d'ambiance (demande du 12/12/2026) : en italique au bas de la carte, entre les médaillons d'un pion, à gauche
+   des PV d'un bâtiment, sous le texte d'un sort (dont la zone se raccourcit, avec un petit filet de séparation). */
+.carte-jeu .ambiance {
+  position: absolute; left: calc(60 * var(--u)); width: calc(200 * var(--u)); top: calc(401 * var(--u)); height: calc(29 * var(--u));
+  display: flex; align-items: center; justify-content: center; overflow: hidden; text-align: center; pointer-events: none;
+  font-family: var(--police-texte); font-style: italic; font-weight: 500; font-size: calc(var(--taille, 13) * var(--u)); line-height: 1.1; color: #4a3826;
+}
+.carte-jeu .ambiance > span { display: block; }
+.carte-jeu.gabarit-batiment .ambiance { left: calc(29 * var(--u)); width: calc(232 * var(--u)); }
+.carte-jeu.gabarit-sort .ambiance { left: calc(34 * var(--u)); width: calc(252 * var(--u)); top: calc(390 * var(--u)); height: calc(38 * var(--u)); padding-top: calc(5 * var(--u)); box-sizing: border-box; }
+.carte-jeu.gabarit-sort.avec-ambiance .texte { height: calc(134 * var(--u)); }
+.carte-jeu.gabarit-sort .ambiance::before {
+  content: ''; position: absolute; left: 34%; right: 34%; top: 0; height: 1px; background: var(--sepia); opacity: .55;
+}
+.carte-jeu .lignes { display: block; }
+.carte-jeu .ligne { position: relative; margin: 0 0 .3em; }
+.carte-jeu .ligne:last-child { margin-bottom: 0; }
+.carte-jeu .pastille { display: inline-block; width: 1.04em; height: 1.04em; margin-right: .3em; vertical-align: -.17em; overflow: visible; }
+.carte-jeu .mot-cle { font-weight: 700; font-variant: small-caps; letter-spacing: .01em; cursor: help; }
+.carte-jeu .mot-cle:hover { color: var(--sepia); }
+.carte-jeu [data-info] { cursor: help; }
+.carte-jeu .ligne.actif.etat-disponible { cursor: pointer; margin-inline: -.4em; padding: .12em .4em; border-radius: .3em; background: rgba(201, 161, 74, .1); box-shadow: inset 0 0 0 1px rgba(176, 138, 58, 0); transition: background-color .16s ease, box-shadow .16s ease; }
+.carte-jeu .ligne.actif.etat-disponible:hover, .carte-jeu .ligne.actif.etat-disponible:focus-visible { background: rgba(201, 161, 74, .22); box-shadow: inset 0 0 0 1px #b08a3a; outline: none; }
+.carte-jeu .ligne.actif.etat-disponible .pastille .halo { animation: halo-pastille 2.2s ease-in-out infinite; transform-origin: 50% 50%; }
+.carte-jeu .bulle-activer {
+  position: absolute; right: .2em; bottom: calc(100% - .2em); padding: .12em .9em; border-radius: .25em; font-size: .86em; white-space: nowrap; pointer-events: none;
+  background: var(--encre); color: var(--ui-or-clair); opacity: 0; translate: 0 .3em; transition: opacity .14s ease, translate .14s var(--aisance);
+}
+.carte-jeu .ligne.actif.etat-disponible:hover .bulle-activer, .carte-jeu .ligne.actif.etat-disponible:focus-visible .bulle-activer { opacity: 1; translate: 0 0; }
+.carte-jeu .ligne.actif.etat-utilise, .carte-jeu .ligne.actif.etat-refuse { color: #7d6f5a; }
+.carte-jeu .mention { display: block; text-align: right; font-style: italic; font-size: .85em; color: var(--sepia); }
+.carte-jeu .niveau.ameliorable { cursor: pointer; outline: none; }
+.carte-jeu .niveau.ameliorable .halo { animation: halo-pastille 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.carte-jeu .bulle-ameliorer { opacity: 0; transition: opacity .14s ease; pointer-events: none; }
+.carte-jeu .niveau.ameliorable:hover .bulle-ameliorer, .carte-jeu .niveau.ameliorable:focus-visible .bulle-ameliorer { opacity: 1; }
+.carte-jeu .niveau.ameliorable:hover .cadre-niveau, .carte-jeu .niveau.ameliorable:focus-visible .cadre-niveau { fill-opacity: .18; stroke-opacity: 1; }
+@keyframes halo-pastille { 0%, 100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
+.carte-jeu.non-implemente::after {
+  content: 'effet à coder'; position: absolute; right: 6%; top: 17%; padding: .1em .5em; font-size: calc(10 * .3125cqw); font-style: italic;
+  background: var(--encre); color: var(--ui-or-clair); border-radius: .2em; pointer-events: none;
+}
+.carte-jeu[data-action] { cursor: pointer; }
+
+/* Dos de carte */
+.dos-carte {
+  --l: 6rem; position: relative; display: block; flex: none; width: var(--l); aspect-ratio: 320 / 448; border-radius: 4.69% / 3.35%; overflow: hidden;
+  box-shadow: 0 .15rem .35rem rgba(0, 0, 0, .5), 0 .4rem 1rem rgba(0, 0, 0, .35);
+}
+.dos-carte .grain { position: absolute; inset: 0; pointer-events: none; background-image: var(--grain-sombre, none); }
+
+/* Jetons du plateau */
+.jeton { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ------------------------------------------------------------------ zoom des cartes, infobulles, loupe */
+.reglage-zoom { display: inline-flex; align-items: center; gap: .3rem; }
+.reglage-zoom .valeur-zoom { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-texte-secondaire); }
+.reglage-zoom .loupe-icone { display: none; }
+[data-info] { cursor: help; }
+button[data-info], [data-action][data-info] { cursor: pointer; }
+#infobulle {
+  position: fixed; z-index: 130; pointer-events: none; max-width: 21rem; padding: .45rem .75rem; border-radius: 4px;
+  background: var(--ui-puce); color: var(--ui-texte); font-size: .95rem; line-height: 1.3; border: 1px solid var(--filet);
+  box-shadow: 0 .5rem 1.4rem #000; opacity: 0; transform: translateY(4px); transition: opacity .12s ease, transform .12s ease;
+}
+#infobulle.visible { opacity: 1; transform: none; }
+#infobulle b { color: var(--ui-or-clair); font-family: var(--police-titre); font-weight: 400; letter-spacing: .04em; margin-right: .25em; }
+
+.porte-carte { position: relative; }
+.bouton-loupe {
+  position: absolute; top: -.6rem; right: -.6rem; z-index: 2; width: 2.1rem; height: 2.1rem; display: grid; place-items: center; border-radius: 50%; cursor: zoom-in;
+  border: 1px solid var(--filet); background: var(--ui-puce); color: var(--ui-or-clair); box-shadow: 0 .3rem .8rem #000;
+  opacity: .85; transition: transform .15s var(--aisance), opacity .15s ease;
+}
+.bouton-loupe svg { width: 1.1rem; height: 1.1rem; }
+.porte-carte:hover .bouton-loupe, .bouton-loupe:focus-visible { opacity: 1; transform: scale(1.12); }
+
+#loupe { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; }
+#loupe[hidden] { display: none; }
+#loupe .loupe-fond { position: absolute; inset: 0; background: rgba(11, 8, 7, .82); backdrop-filter: blur(4px); opacity: 0; transition: opacity .2s ease; cursor: zoom-out; }
+#loupe.ouverte .loupe-fond { opacity: 1; }
+#loupe .loupe-contenu { position: relative; display: flex; flex-direction: column; align-items: center; gap: .9rem; transform: scale(.88) translateY(1rem); opacity: 0; transition: transform .26s var(--aisance), opacity .18s ease; }
+#loupe.ouverte .loupe-contenu { transform: none; opacity: 1; }
+#loupe .carte-jeu { box-shadow: 0 1.5rem 4rem #000, 0 0 3rem rgba(244, 221, 150, .12); cursor: default; }
+#loupe .actions { justify-content: center; }
+#loupe .actions .meta { color: var(--hera-clair); }
+#loupe .aide-loupe { font-size: .85rem; font-style: italic; color: var(--ui-texte-secondaire); }
+#loupe .loupe-fermer { position: absolute; top: 1rem; right: 1rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 1px solid var(--filet); background: var(--ui-puce); color: var(--ui-or-clair); font-size: 1.1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

@@ -1,0 +1,571 @@
+// Types du moteur de règles. Le moteur ne contient aucun texte ni aucune statistique de carte :
+// tout vient de data/cartes (export du tableur) et data/effets (traductions).
+
+export type IdJoueur = 0 | 1;
+export type Deck = 'khim_tay' | 'hera' | 'filitus' | 'renanda';
+export const DECKS: readonly Deck[] = ['khim_tay', 'hera', 'filitus', 'renanda'];
+
+export type MotCle =
+  | 'Rapide' | 'Riposte' | 'Bouclier' | 'Camouflage' | 'Vol' | 'Explosif'
+  | 'Double attaque' | 'Scan' | 'Rayon X' | 'Ancré' | 'Blindé' | 'Magnétique';
+
+/** Une case du plateau. x : colonne 0 à 7 (A à H). y : rangée absolue 0 à 7 ; y = 0 est la rangée 1 du joueur 0. */
+export interface Case { x: number; y: number }
+
+/** Direction élémentaire (dx, dy). */
+export type Direction = readonly [number, number];
+
+/** Déplacement ou portée, lu depuis la notation des cartes (« 3 H V », « L », « 0 »…). */
+export interface Mouvement {
+  /** Distance maximale, en cases. */
+  cases: number;
+  /** Distance minimale (notation « 2-4 H V » : de 2 à 4 cases). Absente : dès la première case. */
+  min?: number;
+  directions: Direction[];
+  /** Saut du cavalier (notation « L ») : par-dessus les pions. */
+  saut: boolean;
+}
+
+export type Categorie = 'Pion' | 'Sort' | 'Bâtiment';
+
+// ---------------------------------------------------------------- effets structurés (data/effets, docs/briques.md)
+
+/** Une brique d'effet telle qu'écrite dans data/effets (paramètres libres, validés par outils/verifier-effets.mjs). */
+export interface Brique { brique: string; [cle: string]: unknown }
+
+export interface Capacite {
+  declencheur: string;
+  effets: Brique[];
+  /** faveurs_x : X faveurs de ce deck au choix du joueur, entre x_min (0 par défaut) et x_max (sans plafond par défaut). */
+  cout?: { dollars?: number; faveurs?: Partial<Record<Deck, number>>; faveurs_x?: Deck; x_min?: number; x_max?: number; effets?: Brique[] };
+  condition?: Record<string, unknown>;
+  limite_par_tour?: number;
+  /** Actif : nombre d'utilisations par tour pour ce pion ou ce bâtiment (1 par défaut ; 2 = « une fois supplémentaire »). */
+  utilisations_par_tour?: number;
+  optionnel?: boolean;
+  note?: string;
+}
+
+/** Modèle de carte, construit à partir de l'export et des traductions d'effets. */
+export interface Modele {
+  id: string;
+  nom: string;
+  deck: Deck | 'universelles';
+  rarete: string;
+  categorie: Categorie;
+  coutDollars: number;
+  coutFaveurs: Partial<Record<Deck, number | 'X'>>;
+  /** Nombre, ou formule texte (« X », « 2X ») tant que les effets ne sont pas implémentés. */
+  atk: number | string | null;
+  pv: number | string | null;
+  deplacement: Mouvement;
+  portee: Mouvement;
+  motsCles: MotCle[];
+  largeur: number;
+  types: string[];
+  effet: string;
+  /** Texte d'ambiance, écrit en italique au bas de la carte ; sans effet sur le jeu. */
+  ambiance: string;
+  exemplaires: number;
+  /** Carte « Récompense » (data/cartes/recompenses.json) : dans aucun deck, obtenue en terminant une quête. */
+  recompense: boolean;
+  /** Capacités « actif » présentes dans la traduction. */
+  aUnActif: boolean;
+  /** La traduction contient des effets autres que la largeur et la production (appliqués à l'étape 4). */
+  aDesEffets: boolean;
+  /** Production de bâtiment au début du tour : ressource et decks possibles (choix du joueur s'il y en a plusieurs). */
+  production: { ressource: 'dollars' | 'faveur'; decks: Deck[] } | null;
+  /** Capacités traduites (data/effets). */
+  capacites: Capacite[];
+  /** Toutes ses capacités sont appliquées par le moteur. */
+  implemente: boolean;
+}
+
+/** Modèle de jeton (data/cartes/jetons.json). */
+export interface ModeleJeton {
+  id: string;
+  nom: string;
+  atk: number;
+  pv: number;
+  deplacement: Mouvement;
+  portee: Mouvement;
+  types: string[];
+  /** Mots-clés innés du jeton (champ mots_cles de jetons.json). */
+  motsCles: MotCle[];
+  /**
+   * Les pions de son propriétaire tirent par-dessus ce pion comme s'ils avaient Rayon X (champ tir_allie_par_dessus
+   * de jetons.json : Muraille). Il arrête toujours les tirs adverses et tous les déplacements.
+   */
+  tirAllieParDessus: boolean;
+  /** Texte d'ambiance du jeton (champ ambiance de jetons.json), sans effet sur le jeu. */
+  ambiance: string;
+}
+
+/**
+ * Un exemplaire de carte (dans un deck, une main ou un cimetière).
+ * origine : le deck où la carte a été mise à la création de la partie, donc celui où elle sera piochée (une carte ne
+ * change jamais de deck). Pour une carte universelle, c'est le deck qui la contient. Absente pour une carte qui ne
+ * vient d'aucun deck (bac à sable, tests) et dans les parties sauvegardées avant ce champ. Elle ne dit rien de plus
+ * que ce deck, que l'adversaire a vu au moment de la pioche : elle sert au dos des cartes de la main (vue.ts).
+ */
+export interface Carte { uid: string; modele: string; origine?: Deck }
+
+/** Caractéristiques propres d'un pion, effets permanents compris ; les auras et effets temporaires s'y ajoutent. */
+export interface StatsBase {
+  atk: number;
+  pvMax: number;
+  deplacement: Mouvement;
+  portee: Mouvement;
+  motsCles: MotCle[];
+  types: string[];
+}
+
+/**
+ * Un pion. atk, pvMax, deplacement, portee, motsCles et types sont les valeurs en vigueur, recalculées
+ * après chaque effet depuis `base`, les auras et les effets temporaires (voir derive.ts).
+ */
+export interface Pion {
+  uid: string;
+  /** Id du modèle de carte, du jeton, ou « empereur ». */
+  modele: string;
+  nom: string;
+  proprietaire: IdJoueur;
+  x: number;
+  y: number;
+  largeur: number;
+  atk: number;
+  pv: number;
+  pvMax: number;
+  deplacement: Mouvement;
+  portee: Mouvement;
+  motsCles: MotCle[];
+  types: string[];
+  /** Carte d'origine (renvoyée au cimetière à la mort) ; absente pour les jetons et les Empereurs. */
+  carte: Carte | null;
+  empereur: 'vrai' | 'faux' | null;
+  aBouge: boolean;
+  attaques: number;
+  /** Plus aucun actif de ce pion n'est utilisable ce tour (voir actifsUtilises). */
+  actifUtilise: boolean;
+  /** Nombre d'actifs utilisés ce tour par ce pion (une capacité peut en permettre plusieurs : utilisations_par_tour). */
+  actifsUtilises?: number;
+  base: StatsBase;
+  /** Bonus de PV des auras et effets temporaires actuellement compté dans pv et pvMax. */
+  bonusPv: number;
+  /** Capacités supprimées (Silence…). */
+  silence: boolean;
+  /** Actions interdites en ce moment : deplacer, attaquer, actif, attaquer_adjacent. */
+  interdits: string[];
+  /** Façons spéciales de se déplacer : sauter (par-dessus les pions), apres_attaque (1 case après avoir attaqué), deplacer_apres_attaque (déplacement normal après l'attaque). */
+  modes: string[];
+  /** Déplacement d'une case après une attaque déjà utilisé ce tour. */
+  deplaceApresAttaque: boolean;
+  /** Bonus cumulés par capacité, pour les plafonds (« maximum +4 »). */
+  cumuls: Record<string, number>;
+  /** Dernier pion qui lui a infligé des dégâts (pour « quand il élimine »). */
+  blessePar: string | null;
+  /** Attaques et déplacements gagnés ce tour par un effet (briques agir_de_nouveau et attaques_supplementaires), en plus des règles normales. */
+  attaquesBonus?: number;
+  deplacementsBonus?: number;
+  /** Case où il se trouvait au début du dernier tour de son propriétaire (Archiviste chrono). */
+  caseDebutTour?: Case | null;
+  /** Bâtiment devenu pion (Éveil des pierres) : son niveau, pour sa production et ses capacités. */
+  niveau?: 1 | 2 | 3;
+  /** Pion allié abrité dans ce pion (Tour de siège) : il n'est plus sur le plateau et suit la Tour. */
+  passager?: Pion | null;
+  /** Leopold De Ponce : uid de son double (le vrai et le faux se désignent l'un l'autre) ; l'adversaire ne sait pas lequel est le vrai (vue.ts). */
+  double?: string | null;
+  /** Ce pion est le faux d'une paire (brique invoquer_double) : il disparaît aux premiers dégâts subis, et si le vrai meurt. */
+  leurre?: boolean;
+}
+
+/** Rail (Renanda) : cases d'une rangée où les pions de son propriétaire glissent librement. */
+export interface Rail { joueur: IdJoueur; y: number; x: number; longueur: number }
+
+export interface Batiment {
+  uid: string;
+  modele: string;
+  proprietaire: IdJoueur;
+  colonne: number;
+  niveau: 1 | 2 | 3;
+  pv: number;
+  pvMax: number;
+  carte: Carte;
+  /** Plus aucun actif de ce bâtiment n'est utilisable ce tour (voir actifsUtilises). */
+  actifUtilise: boolean;
+  /** Nombre d'actifs utilisés ce tour par ce bâtiment. */
+  actifsUtilises?: number;
+  /** PV maximum propres ; les auras s'y ajoutent (bonusPv). */
+  pvMaxBase: number;
+  bonusPv: number;
+  blessePar: string | null;
+}
+
+/** Piège posé face cachée (Renanda) : caché à l'adversaire. */
+export interface Piege { uid: string; proprietaire: IdJoueur; x: number; y: number; type: string; source: string }
+
+/** Fin d'un effet temporaire : au début ou à la fin d'un tour donné (numéro de tour de la partie). */
+export type Expiration = { debutTour: number } | { finTour: number };
+
+export type CibleModificateur = { pion: string } | { batiment: string } | { joueur: IdJoueur };
+
+export type EffetTemporaire =
+  | { genre: 'stats'; atk?: number; pv?: number; deplacement?: number; portee?: number }
+  | { genre: 'mot_cle'; mot: MotCle }
+  | { genre: 'retirer_mot_cle'; mot: MotCle }
+  | { genre: 'interdire'; actions: string[] }
+  | { genre: 'limiter_deplacement'; cases: number }
+  | { genre: 'silence' }
+  | { genre: 'capacite'; capacite: Capacite; restants: number | null; /** Capacité copiée devenue celle du pion : perdue comme celles de sa carte s'il est réduit au silence. */ propre?: boolean }
+  | { genre: 'imposer_deck'; deck: Deck }
+  | { genre: 'interdire_deck'; deck: Deck }
+  | { genre: 'reduction'; carte: string | null; prochaine: boolean; valeur: number | 'gratuit'; monnaie: 'faveurs' | 'toutes' | 'dollars'; deck?: string }
+  /** Pacte de sang : les dégâts que subit ce pion sont subis à sa place par le pion « vers ». */
+  | { genre: 'redirection'; vers: string }
+  /** Ni dégâts (tous, ou seulement ceux des cases infectées), ni déplacement forcé. */
+  | { genre: 'immunite'; degats: 'tout' | 'cases_infectees' | null; deplacementForce: boolean }
+  /** Rouage sacré : le prochain sort joué ce tour est joué deux fois. */
+  | { genre: 'rouage' }
+  /** Limite de pions déplacés par tour portée à cette valeur pour le joueur visé (brique limite_deplacements). */
+  | { genre: 'limite_deplacements'; valeur: number }
+  /** Poison : à la fin du tour, cette carte (uid) revient du cimetière dans la main du joueur visé (brique retour_en_main). */
+  | { genre: 'retour_en_main'; carte: string };
+
+/** Effet temporaire ou rattaché à un objet (Fièvre, Silence, mot-clé jusqu'à votre prochain tour…). */
+export interface Modificateur {
+  id: string;
+  cible: CibleModificateur;
+  effet: EffetTemporaire;
+  /** Carte d'origine (id de modèle). */
+  source: string;
+  /** Joueur qui a créé l'effet. */
+  joueur: IdJoueur;
+  expire: Expiration | null;
+}
+
+/** Objet désigné par un effet. */
+export type Ref = { pion: string } | { batiment: string } | { case: Case };
+
+export interface Contexte {
+  /** Cibles de la brique précédente (« sa case », « ce pion »…). */
+  precedentes: Ref[];
+  /** Position de la source quand elle a quitté le plateau (effet « à la mort »). */
+  position?: { x: number; y: number; largeur: number };
+  cibleAttaque?: Ref;
+  /** Cases de la cible de l'attaque au moment du coup, gardées même si elle en meurt (Traqueur de la meute : « avance vers elle »). */
+  casesCibleAttaque?: Case[];
+  evenement?: Ref;
+  x?: number;
+  pvSacrifie?: number;
+  cartesPiochees?: string[];
+  /** Cases des cibles de la brique précédente, gardées même si ces cibles ont quitté le plateau. */
+  casesPrecedentes?: Case[];
+  /** Modèles des cibles de la brique précédente, gardés même si elles ont quitté le jeu (Reconstruction). */
+  modelesPrecedents?: string[];
+  casesRetirees?: number;
+  /** Sort en cours de résolution : déjà au cimetière, mais il ne peut pas se reprendre lui-même (Exhumation). */
+  carteJouee?: string;
+  /** Effet « à la mort » : la carte du pion mort, déjà au cimetière (Revenant). */
+  carteMorte?: string;
+}
+
+/** Capacité en cours de résolution. Les briques s'appliquent dans l'ordre ; un choix de joueur suspend la tâche. */
+export interface Tache {
+  joueur: IdJoueur;
+  /** Modèle de la carte d'origine. */
+  modele: string;
+  /** Pion ou bâtiment d'origine (null pour un sort). */
+  source: string | null;
+  effets: Brique[];
+  index: number;
+  /** Réponses déjà données aux choix de la brique en cours. */
+  reponses: number[];
+  contexte: Contexte;
+  /** Faux tant que rien n'a eu lieu : une carte sans cible possible est alors refusée au lieu d'être gaspillée. */
+  engage: boolean;
+  declencheur: string;
+}
+
+export type OptionDecision =
+  | { pion: string }
+  | { batiment: string }
+  | { case: Case }
+  | { carte: Carte }
+  | { deck: Deck }
+  | { choix: string; libelle: string }
+  | { nombre: number };
+
+/** Choix demandé à un joueur pendant la résolution d'un effet. On répond avec l'index d'une option. */
+export interface Decision {
+  joueur: IdJoueur;
+  /** Modèle de la carte qui demande le choix. */
+  modele: string;
+  consigne: string;
+  options: OptionDecision[];
+  /** Cartes montrées au joueur (main adverse, cartes du dessus d'un deck). */
+  cartes?: Carte[];
+  /** Le joueur peut refuser (index -1). */
+  facultatif: boolean;
+  /** Choix secret (où est le vrai Leopold) : ni la question ni la réponse ne sont montrées à l'adversaire (vue.ts). */
+  secret?: boolean;
+}
+
+export interface EtatJoueur {
+  main: Carte[];
+  cimetiere: Carte[];
+  dollars: number;
+  faveurs: Record<Deck, number>;
+  /** Relances de la pioche (« reroll », nom provisoire) : ressource cumulable, dépensée pendant le choix des cartes. */
+  rerolls: number;
+}
+
+export type Phase =
+  | 'placement'      // chaque joueur place ses deux Empereurs
+  | 'pioche_depart'  // main de départ
+  | 'pioche'         // phase 1 (tour par phases seulement)
+  | 'production'     // phase 2 : choix des faveurs produites quand un bâtiment en propose plusieurs
+  | 'jeu'            // phase 3 ; en tour libre, tout le tour : pioche, cartes, déplacements, attaques et actifs
+  | 'combat'         // phase 4 (tour par phases seulement)
+  | 'actifs'         // phase 5 (tour par phases seulement)
+  | 'defausse'       // phase 6 : main au-delà de la limite
+  | 'terminee';
+
+export interface OptionsRegles {
+  /** Riposte même si le défenseur meurt de l'attaque (décision 1). */
+  riposteSiMort: boolean;
+  /** Une case détruite bloque-t-elle la ligne de tir (décision 2) ? */
+  caseDetruiteBloqueTir: boolean;
+  /** Main de départ : pioches normales (décision 3) ou carte du dessus. */
+  piocheDepart: 'normale' | 'dessus';
+  cartesDepart: number;
+  /** Chrono par tour en secondes, null = désactivé (décision 4). Appliqué par l'interface ou le serveur, pas par le moteur. */
+  chronoSecondes: number | null;
+  /** Si les deux vrais Empereurs meurent en même temps (décision 5). */
+  doubleMortEmpereurs: 'nul' | 'joueur_actif';
+  /** Magnétique bloque-t-il aussi les alliés (décision 7) ? */
+  magnetiqueAllies: boolean;
+  dollarsDepart: number;
+  gainParTour: number;
+  deplacementsParTour: number;
+  tailleMainMax: number;
+  cartesRegardees: number;
+  rangeesDeploiement: number;
+  coutAmelioration: { 2: number; 3: number };
+  empereur: { atk: number; pv: number; deplacement: string; portee: string };
+  /**
+   * Tour libre (demande de Julian du 10/12/2026) : après le gain et la production, la pioche, les cartes, les
+   * déplacements, les attaques, les actifs et les améliorations se font dans l'ordre choisi par le joueur.
+   * Sinon, le tour suit les phases 1 à 6 de CLAUDE.md.
+   */
+  tourLibre: boolean;
+  /** Tour libre : la pioche du tour se fait avant toute autre action (demande de Julian du 10/12/2026). */
+  piocheAvantTout: boolean;
+  /** Faveurs du deck choisi gagnées à chaque pioche (pioche du tour). */
+  faveurALaPioche: number;
+  /** Ces faveurs se gagnent aussi aux pioches de la main de départ (demande de Julian du 10/12/2026). */
+  faveurMainDepart: boolean;
+  /** Relances (« reroll ») de chaque joueur au début de la partie, utilisables dès la main de départ. */
+  rerollsDepart: number;
+  /** Main de départ : chaque joueur fait toutes ses pioches d'un coup, le premier joueur d'abord (sinon à tour de rôle). */
+  piocheDepartALaSuite: boolean;
+  /**
+   * Actifs utilisables par tour (demande de Julian du 10/12/2026) : un seul actif de pion et un seul actif de bâtiment
+   * par tour, tous pions et tous bâtiments confondus. null = pas de limite (un actif par pion et par bâtiment).
+   */
+  actifsPionsParTour: number | null;
+  /**
+   * Les pions bâtiments (type « Pion bâtiment ») se posent sur les N premières rangées de leur camp (demande de Julian
+   * du 10/12/2026 : 4) ; null = zone de déploiement ordinaire.
+   */
+  rangeesPionsBatiments: number | null;
+  actifsBatimentsParTour: number | null;
+  /** Bac à sable (étape 5) : chaque joueur peut poser des cartes, se donner des ressources, etc. */
+  bacASable: boolean;
+  /** Premier joueur imposé ; null = tiré au sort avec la graine. */
+  premierJoueur: IdJoueur | null;
+  /**
+   * Un pion qui se déplace « entre » sur chaque case qu'il traverse (cases infectées, pièges, effets « quand il entre
+   * sur une case ») ; sinon seulement sur sa case d'arrivée. Le saut en L n'entre que sur sa case d'arrivée.
+   */
+  entreeParCaseTraversee: boolean;
+  /** Mesure de « à N cases ou moins » : manhattan (pas en croix) ou roi (les 8 directions). */
+  distanceEffets: 'manhattan' | 'roi';
+  /**
+   * Un pion attaque un bâtiment adverse dès qu'il est à sa portée (demande de Julian du 12/12/2026) : la rangée de
+   * bâtiments compte comme une rangée de plus, derrière la dernière rangée du plateau. À false, l'ancienne règle :
+   * seulement depuis la dernière rangée adverse, dans la colonne du bâtiment.
+   */
+  batimentsAPortee: boolean;
+  /**
+   * Quêtes (data/quetes.json, demande de Julian du 12/12/2026) : « joueur » = chaque joueur avance pour lui-même et
+   * reçoit la récompense quand il a joué toutes les cartes de la quête ; « commune » = les cartes jouées par l'un ou
+   * l'autre comptent, et la récompense va à celui qui joue la dernière ; null = pas de quêtes.
+   */
+  quetes: 'joueur' | 'commune' | null;
+}
+
+/** Avancement d'une quête dans une partie (son modèle est dans src/moteur/quetes.ts). */
+export interface EtatQuete {
+  /** Visible des deux joueurs : une de ses cartes révélatrices a été jouée. */
+  revelee: boolean;
+  /** Modèles des cartes de la quête déjà joués depuis la main, par joueur. */
+  jouees: [string[], string[]];
+  /** Joueurs qui l'ont terminée (et reçu sa récompense). */
+  terminee: [boolean, boolean];
+}
+
+export interface Pioche { joueur: IdJoueur; deck: Deck; cartes: Carte[] }
+
+export interface ProductionEnAttente { batiment: string; valeur: number; decks: Deck[] }
+
+export interface Resultat { vainqueur: IdJoueur | null; raison: string }
+
+export interface Etat {
+  version: 1;
+  options: OptionsRegles;
+  graine: number;
+  /** État du générateur aléatoire (entier non signé 32 bits). */
+  hasard: number;
+  tour: number;
+  joueurActif: IdJoueur;
+  premierJoueur: IdJoueur;
+  phase: Phase;
+  /** Index 0 = carte du dessus. */
+  decks: Record<Deck, Carte[]>;
+  pioche: Pioche | null;
+  /** Tour libre : la pioche du tour a-t-elle été faite ? */
+  piocheFaite: boolean;
+  piochesDepartRestantes: [number, number];
+  empereursPlaces: [boolean, boolean];
+  productionEnAttente: ProductionEnAttente[];
+  pions: Pion[];
+  batiments: Batiment[];
+  joueurs: [EtatJoueur, EtatJoueur];
+  /** Pions ayant consommé l'un des déplacements du tour. */
+  pionsDeplaces: string[];
+  casesDetruites: Case[];
+  casesInfectees: Case[];
+  pieges: Piege[];
+  modificateurs: Modificateur[];
+  /** Capacités en attente de résolution (la première est en cours). */
+  file: Tache[];
+  /** Compteurs des capacités limitées par tour, remis à zéro à chaque tour. */
+  limites: Record<string, number>;
+  /** Actifs utilisés ce tour par le joueur actif (options actifsPionsParTour et actifsBatimentsParTour). */
+  actifsDuTour: { pions: number; batiments: number };
+  /** Choix attendu d'un joueur : plus aucune autre action n'est possible avant sa réponse. */
+  decision: Decision | null;
+  /**
+   * Dégâts subis pas encore signalés aux capacités « subit_degats » : remplie par combat.ts, vidée par resoudre().
+   * Toujours vide entre deux actions.
+   */
+  degatsATraiter?: { victime: string; source: string }[];
+  /** Les capacités « à la fin du tour » sont en cours de résolution (un choix peut les suspendre) ; le tour finit ensuite. */
+  finTourEnCours?: boolean;
+  /** Empereurs dont l'identité a été révélée à l'adversaire (Vérité nue). */
+  empereurRevele?: [boolean, boolean];
+  rails?: Rail[];
+  /** Marionnettes de chair : pendant ce tour, le lanceur fait les déplacements du joueur actif. */
+  marionnettes?: { lanceur: IdJoueur; tour: number; fini: boolean } | null;
+  /** Avancement des quêtes entamées, par id de quête (option quetes). */
+  quetes?: Record<string, EtatQuete>;
+  resultat: Resultat | null;
+  prochainUid: number;
+  /** Toutes les actions appliquées depuis la création : avec la graine et les options, elles suffisent à rejouer la partie. */
+  historique: Action[];
+}
+
+// ---------------------------------------------------------------- actions
+
+export type CibleAttaque = { pion: string } | { batiment: string };
+
+export type Action =
+  | { type: 'placer_empereurs'; joueur: IdJoueur; vrai: Case; faux: Case }
+  | { type: 'choisir_deck'; joueur: IdJoueur; deck: Deck }
+  | { type: 'garder_carte'; joueur: IdJoueur; index: number }
+  /** Relance (« reroll ») : les cartes regardées retournent sous le deck et autant de nouvelles sont tirées. */
+  | { type: 'relancer'; joueur: IdJoueur }
+  | { type: 'choisir_production'; joueur: IdJoueur; batiment: string; deck: Deck }
+  | { type: 'jouer_carte'; joueur: IdJoueur; carte: string; case?: Case; colonne?: number; x?: number }
+  | { type: 'ameliorer'; joueur: IdJoueur; batiment: string }
+  | { type: 'deplacer'; joueur: IdJoueur; pion: string; vers: Case }
+  | { type: 'attaquer'; joueur: IdJoueur; pion: string; cible: CibleAttaque | { case: Case } }
+  | { type: 'activer'; joueur: IdJoueur; source: string; capacite?: number }
+  | { type: 'choisir'; joueur: IdJoueur; option: number }
+  | { type: 'passer'; joueur: IdJoueur }
+  | { type: 'defausser'; joueur: IdJoueur; cartes: string[] }
+  | { type: 'abandonner'; joueur: IdJoueur }
+  /** Bac à sable (option bacASable) : ordre de test, permis à tout moment et à chaque joueur. */
+  | { type: 'bac_a_sable'; joueur: IdJoueur; ordre: OrdreBacASable };
+
+/** Ordres du bac à sable : poser une carte ou un jeton, donner une carte, des ressources, retirer, fixer des PV ou un niveau. */
+export type OrdreBacASable =
+  | { op: 'poser'; modele: string; pour: IdJoueur; case?: Case; colonne?: number; arrivee?: boolean }
+  | { op: 'main'; modele: string; pour: IdJoueur }
+  | { op: 'ressources'; pour: IdJoueur; dollars?: number; faveurs?: Partial<Record<Deck, number>>; rerolls?: number }
+  | { op: 'retirer'; cible: string }
+  | { op: 'pv'; cible: string; pv: number }
+  | { op: 'niveau'; batiment: string; niveau: 1 | 2 | 3 };
+
+// ---------------------------------------------------------------- événements
+
+export type Evenement =
+  | { type: 'empereurs_places'; joueur: IdJoueur }
+  | { type: 'cartes_regardees'; joueur: IdJoueur; deck: Deck; nombre: number }
+  | { type: 'carte_gardee'; joueur: IdJoueur; deck: Deck; carte: Carte }
+  | { type: 'debut_tour'; joueur: IdJoueur; tour: number }
+  | { type: 'gain'; joueur: IdJoueur; ressource: 'dollars' | 'reroll' | Deck; valeur: number; source?: string }
+  | { type: 'relance'; joueur: IdJoueur; deck: Deck; nombre: number }
+  | { type: 'phase'; phase: Phase }
+  | { type: 'carte_jouee'; joueur: IdJoueur; carte: Carte; categorie: Categorie; pion?: string; batiment?: string }
+  /** Quêtes : la quête apparaît aux deux joueurs ; une de ses cartes vient d'être jouée ; elle est terminée et ses cartes Récompense vont en main. */
+  | { type: 'quete_revelee'; joueur: IdJoueur; quete: string }
+  | { type: 'quete_avancee'; joueur: IdJoueur; quete: string; modele: string }
+  | { type: 'quete_terminee'; joueur: IdJoueur; quete: string; cartes: Carte[] }
+  | { type: 'effet_non_implemente'; joueur: IdJoueur; source: string; modele: string; brique?: string }
+  | { type: 'sans_effet_utile'; joueur: IdJoueur; modele: string }
+  | { type: 'capacite'; joueur: IdJoueur; modele: string; source: string | null; declencheur: string }
+  | { type: 'sans_cible'; joueur: IdJoueur; modele: string }
+  | { type: 'choix'; joueur: IdJoueur; modele: string; option: OptionDecision | null; secret?: boolean }
+  | { type: 'soin'; cible: string; montant: number }
+  | { type: 'perte_pv'; cible: string; montant: number; raison: 'effet' | 'infection' }
+  | { type: 'pioche_effet'; joueur: IdJoueur; deck: Deck; carte: Carte }
+  | { type: 'carte_reprise'; joueur: IdJoueur; carte: Carte }
+  | { type: 'invocation'; joueur: IdJoueur; pion: string; modele: string; case: Case }
+  | { type: 'infection'; cases: Case[] }
+  | { type: 'desinfection'; cases: Case[] }
+  | { type: 'piege_pose'; joueur: IdJoueur; piege: string; case: Case | null }
+  | { type: 'piege_declenche'; piege: string; type_piege: string; pion: string; case: Case }
+  | { type: 'deplacement_force'; pion: string; de: Case; vers: Case }
+  | { type: 'echange_position'; a: string; b: string }
+  | { type: 'stats'; cible: string; atk?: number; pv?: number; deplacement?: number; portee?: number }
+  | { type: 'mot_cle'; cible: string; mot: MotCle; retire?: boolean }
+  | { type: 'types'; cible: string; types: string[] }
+  | { type: 'de'; joueur: IdJoueur; faces: number; resultat: number }
+  | { type: 'modificateur'; joueur: IdJoueur; modele: string; cible: CibleModificateur; genre: string }
+  | { type: 'main_regardee'; joueur: IdJoueur; cible: IdJoueur }
+  | { type: 'echange_cartes'; joueur: IdJoueur; donnee: Carte; recue: Carte }
+  | { type: 'deck_reordonne'; joueur: IdJoueur; deck: Deck; nombre: number }
+  | { type: 'amelioration'; joueur: IdJoueur; batiment: string; niveau: number }
+  | { type: 'deplacement'; pion: string; de: Case; vers: Case }
+  | { type: 'attaque'; pion: string; cible: CibleAttaque }
+  | { type: 'case_detruite'; pion: string; case: Case }
+  | { type: 'empereur_revele'; joueur: IdJoueur; pion: string }
+  | { type: 'rail_pose'; joueur: IdJoueur; cases: Case[] }
+  | { type: 'piege_deplace'; joueur: IdJoueur; proprietaire: IdJoueur; de: Case | null; vers: Case | null }
+  | { type: 'abri'; pion: string; tour: string; entre: boolean }
+  | { type: 'controle'; joueur: IdJoueur; tour: number }
+  | { type: 'eveil'; batiment: string; pion: string }
+  | { type: 'degats'; victime: string; montant: number; source: string; raison: 'attaque' | 'explosion' | 'riposte' | 'effet' | 'piege' | 'infection'; annule?: 'Bouclier' | 'Immunité'; reduit?: 'Blindé'; redirige?: string }
+  | { type: 'elimination'; victime: string; modele: string; proprietaire: IdJoueur; batiment?: boolean }
+  | { type: 'defausse'; joueur: IdJoueur; cartes: Carte[] }
+  | { type: 'fin_tour'; joueur: IdJoueur }
+  | { type: 'fin_partie'; resultat: Resultat }
+  | { type: 'bac_a_sable'; joueur: IdJoueur; ordre: OrdreBacASable };
+
+export class ErreurRegle extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ErreurRegle';
+  }
+}

@@ -1,0 +1,352 @@
+{
+  "universelles-mercenaire": {
+    "statut": "traduite",
+    "empreinte": "00478f0f",
+    "mots_cles": [],
+    "capacites": []
+  },
+  "universelles-garde-du-corps": {
+    "statut": "traduite",
+    "empreinte": "55a86104",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "aura",
+        "effets": [
+          {
+            "brique": "rediriger_degats",
+            "de": {
+              "qui": "tous",
+              "objet": "empereur",
+              "camp": "allie",
+              "zone": "adjacent"
+            },
+            "vers": "soi"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-avant-poste": {
+    "statut": "traduite",
+    "empreinte": "86284286",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "aura",
+        "effets": [
+          {
+            "brique": "zone_deploiement",
+            "cases": "adjacent_soi"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-catapulte": {
+    "statut": "traduite",
+    "empreinte": "d8937c28",
+    "mots_cles": [
+      "Explosif"
+    ],
+    "capacites": [
+      {
+        "declencheur": "aura",
+        "effets": [
+          {
+            "brique": "interdire",
+            "cible": "soi",
+            "actions": [
+              "attaquer"
+            ],
+            "condition": {
+              "cible_zone": "adjacent"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-assassin-royal": {
+    "statut": "traduite",
+    "empreinte": "6c4a6a6c",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "aura",
+        "effets": [
+          {
+            "brique": "bonus_degats",
+            "contre": "empereur",
+            "valeur": 9
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-emissaire-des-quatre-cours": {
+    "statut": "a_relire",
+    "empreinte": "a2d313a4",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "actif",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "faveur",
+            "deck": "aleatoire",
+            "valeur": 4
+          }
+        ]
+      }
+    ],
+    "question": "« 4 faveurs aléatoires » : interprétation retenue, quatre tirages séparés parmi les 4 decks (on peut recevoir plusieurs faveurs du même deck), comme L'Humanité en marche."
+  },
+  "universelles-belier-de-siege": {
+    "statut": "traduite",
+    "empreinte": "e67bc7f9",
+    "mots_cles": [
+      "Blindé"
+    ],
+    "capacites": [
+      {
+        "declencheur": "aura",
+        "effets": [
+          {
+            "brique": "bonus_degats",
+            "contre": "batiment_ou_pion_batiment",
+            "valeur": 4
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-le-connetable": {
+    "statut": "a_relire",
+    "empreinte": "95595bb6",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "actif",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "faveur",
+            "deck": "aleatoire_unique",
+            "valeur": 10
+          }
+        ]
+      },
+      {
+        "declencheur": "actif",
+        "effets": [
+          {
+            "brique": "piocher",
+            "nombre": 2,
+            "deck": "aleatoire"
+          }
+        ]
+      }
+    ],
+    "question": "Texte saisi : « gagne +10 d'une faveur aléatoire » et « pioche deux cartes de deck aléatoire ». Interprétation retenue : les 10 faveurs sont toutes du même deck, tiré au hasard ; pour la pioche, un deck est tiré pour chaque carte (comme Présage). Deux actifs : un seul des deux par tour. Est-ce bien cela ?"
+  },
+  "universelles-bandages-de-campagne": {
+    "statut": "traduite",
+    "empreinte": "db7df684",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "jeu",
+        "effets": [
+          {
+            "brique": "soigner",
+            "cible": {
+              "qui": "choix",
+              "objet": "pion_ou_empereur",
+              "camp": "allie"
+            },
+            "valeur": 3
+          },
+          {
+            "brique": "piocher",
+            "nombre": 1,
+            "deck": "choix"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-corvee-des-batisseurs": {
+    "statut": "traduite",
+    "empreinte": "8b7ce3b8",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "jeu",
+        "effets": [
+          {
+            "brique": "ameliorer_batiment",
+            "cible": {
+              "qui": "choix",
+              "objet": "batiment",
+              "camp": "allie"
+            },
+            "niveaux": 1
+          },
+          {
+            "brique": "piocher",
+            "nombre": 1,
+            "deck": "choix"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-butin-de-guerre": {
+    "statut": "traduite",
+    "empreinte": "da490413",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "jeu",
+        "effets": [
+          {
+            "brique": "piocher",
+            "nombre": 1,
+            "deck": "aleatoire"
+          },
+          {
+            "brique": "modifier_cout",
+            "cartes": "carte_piochee",
+            "valeur": "gratuit",
+            "monnaie": "toutes",
+            "duree": "ce_tour"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-tribut-des-quatre-royaumes": {
+    "statut": "traduite",
+    "empreinte": "b3b4491d",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "jeu",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "faveur",
+            "valeur": 2,
+            "deck": "tous"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-conseil-de-guerre": {
+    "statut": "traduite",
+    "empreinte": "1696f5bc",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "jeu",
+        "effets": [
+          {
+            "brique": "piocher",
+            "nombre": 1,
+            "deck": "tous"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-caserne": {
+    "statut": "traduite",
+    "empreinte": "7bd3a799",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "debut_tour",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "dollars",
+            "valeur": {
+              "compteur": "niveau_batiment"
+            }
+          }
+        ]
+      },
+      {
+        "declencheur": "actif",
+        "cout": {
+          "dollars": 2
+        },
+        "effets": [
+          {
+            "brique": "invoquer",
+            "quoi": "jeton-milicien",
+            "nombre": 1,
+            "ou": "zone_deploiement"
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-marche-aux-armes": {
+    "statut": "traduite",
+    "empreinte": "e4e810ea",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "debut_tour",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "dollars",
+            "valeur": {
+              "compteur": "niveau_batiment"
+            }
+          }
+        ]
+      },
+      {
+        "declencheur": "actif",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "faveur",
+            "deck": "aleatoire",
+            "valeur": 1
+          }
+        ]
+      }
+    ]
+  },
+  "universelles-place-d-armes": {
+    "statut": "traduite",
+    "empreinte": "5efa7e9d",
+    "mots_cles": [],
+    "capacites": [
+      {
+        "declencheur": "debut_tour",
+        "effets": [
+          {
+            "brique": "gagner",
+            "ressource": "dollars",
+            "valeur": {
+              "compteur": "niveau_batiment"
+            }
+          },
+          {
+            "brique": "gagner",
+            "ressource": "reroll",
+            "valeur": 1
+          }
+        ]
+      }
+    ]
+  }
+}

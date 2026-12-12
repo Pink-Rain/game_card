@@ -1,0 +1,44 @@
+// Écrit dist-atelier/cartes.json : les 224 cartes et les jetons tels que l'export du tableur les donne (data/cartes), avec ce que
+// l'atelier lit dans les traductions pour les dessiner comme en jeu (largeur des pions bâtiments, mots-clés), puis les cartes
+// « Récompense » de data/cartes/recompenses.json s'il existe (cartes obtenues par les quêtes, que le jeu ne lit pas encore).
+import { execSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const racine = fileURLToPath(new URL('../../', import.meta.url));
+const lire = (chemin: string) => JSON.parse(readFileSync(racine + chemin, 'utf8'));
+
+/** Fichier de data/cartes → famille utilisée par le dessin des cartes. */
+const FICHIERS = { 'khim-tay': 'khim_tay', hera: 'hera', filitus: 'filitus', renanda: 'renanda', universelles: 'universelles' } as const;
+
+interface Capacite { declencheur: string; effets: { brique: string; cases?: number }[] }
+
+const cartes = Object.entries(FICHIERS).flatMap(([fichier, famille]) => {
+  const traductions = lire(`data/effets/${fichier}.json`) as Record<string, { mots_cles?: string[]; capacites?: Capacite[] }>;
+  return (lire(`data/cartes/${fichier}.json`) as Record<string, unknown>[]).map((c) => {
+    const t = traductions[c.id as string];
+    const largeur = (t?.capacites ?? []).flatMap((cap) => (cap.declencheur === 'aura' ? cap.effets : []))
+      .find((e) => e.brique === 'largeur' && typeof e.cases === 'number')?.cases ?? 1;
+    return { ...c, ambiance: c.ambiance ?? '', _fichier: fichier, _famille: famille, _largeur: largeur, _mots_cles: t?.mots_cles ?? [] };
+  });
+});
+
+// Les jetons (data/cartes/jetons.json) : mêmes outils, mais leurs propres champs ; « categorie » ne sert qu'au tri.
+const FAMILLE_DU_DECK: Record<string, string> = { 'Khim Tay': 'khim_tay', Héra: 'hera', Filitus: 'filitus', Renanda: 'renanda', Universelles: 'universelles' };
+const jetons = (lire('data/cartes/jetons.json') as Record<string, unknown>[]).map((j) => ({
+  ...j, ambiance: j.ambiance ?? '', categorie: 'Jeton', _jeton: true, _fichier: 'jetons', _famille: FAMILLE_DU_DECK[j.deck as string] ?? 'universelles', _largeur: 1, _mots_cles: [],
+}));
+
+// Les cartes « Récompense » : sans traduction, l'atelier lit leurs mots-clés dans leur texte.
+const recompenses = (existsSync(racine + 'data/cartes/recompenses.json') ? lire('data/cartes/recompenses.json') as Record<string, unknown>[] : []).map((c) => ({
+  ...c, ambiance: c.ambiance ?? '', _recompense: true, _fichier: 'recompenses', _famille: FAMILLE_DU_DECK[c.deck as string] ?? 'universelles', _largeur: 1, _mots_cles: [],
+}));
+
+let commit = 'inconnu';
+try { commit = execSync('git rev-parse --short HEAD', { cwd: racine, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* hors dépôt */ }
+// Les documents « modifs » déjà reportés dans le jeu (id → date du document) : la page les ignore au lieu de les montrer
+// comme des modifications en attente (ils ne peuvent pas toujours être effacés de la base, voir LISEZMOI.md).
+const reportees = existsSync(racine + 'outils/atelier/reportees.json') ? lire('outils/atelier/reportees.json') as Record<string, string> : {};
+const sortie = { genere_le: new Date().toISOString(), commit, cartes: [...cartes, ...recompenses, ...jetons], reportees };
+writeFileSync(racine + 'dist-atelier/cartes.json', JSON.stringify(sortie));
+console.log(`dist-atelier/cartes.json : ${cartes.length} cartes, ${recompenses.length} récompense(s) et ${jetons.length} jetons, ${Object.keys(reportees).length} document(s) déjà reporté(s) (commit ${commit}).`);

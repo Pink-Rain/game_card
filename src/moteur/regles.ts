@@ -1,0 +1,63 @@
+// Options de règles. Les valeurs par défaut sont les règles de CLAUDE.md et les décisions de l'étape 1 ;
+// chaque partie peut les changer à sa création, pour tester une autre interprétation.
+
+import type { OptionsRegles } from './types.ts';
+
+export const REGLES_PAR_DEFAUT: OptionsRegles = {
+  riposteSiMort: true,
+  caseDetruiteBloqueTir: false,
+  piocheDepart: 'normale',
+  cartesDepart: 3,
+  chronoSecondes: null,
+  doubleMortEmpereurs: 'nul',
+  magnetiqueAllies: false,
+  dollarsDepart: 2,
+  gainParTour: 1,
+  deplacementsParTour: 3,
+  tailleMainMax: 5,
+  cartesRegardees: 3,
+  rangeesDeploiement: 2,
+  coutAmelioration: { 2: 2, 3: 4 },
+  empereur: { atk: 1, pv: 10, deplacement: '1 H V D', portee: '1 H V D' },
+  premierJoueur: null,
+  tourLibre: true,
+  piocheAvantTout: true,
+  faveurALaPioche: 1,
+  faveurMainDepart: true,
+  rerollsDepart: 2,
+  piocheDepartALaSuite: true,
+  actifsPionsParTour: 1,
+  actifsBatimentsParTour: 1,
+  rangeesPionsBatiments: 4,
+  bacASable: false,
+  entreeParCaseTraversee: true,
+  distanceEffets: 'manhattan',
+  batimentsAPortee: true,
+  quetes: 'joueur',
+};
+
+export function regles(options: Partial<OptionsRegles> = {}): OptionsRegles {
+  return { ...REGLES_PAR_DEFAUT, ...options };
+}
+
+/**
+ * Règles d'avant les relances (demandes de Julian du 10/12/2026 : faveur à la pioche, relances, pioche d'abord, main
+ * de départ d'un coup ; puis un actif de pion et un de bâtiment par tour, pions bâtiments sur 4 rangées). Une partie sauvegardée avant elles garde ces valeurs, pour se rejouer à l'identique.
+ */
+export const REGLES_AVANT_RELANCES: Partial<OptionsRegles> = {
+  piocheAvantTout: false, faveurALaPioche: 0, faveurMainDepart: false, rerollsDepart: 0, piocheDepartALaSuite: false,
+  actifsPionsParTour: null, actifsBatimentsParTour: null, rangeesPionsBatiments: null,
+  // Demande du 12/12/2026 : avant elle, un bâtiment ne s'attaquait que depuis la dernière rangée adverse.
+  batimentsAPortee: false,
+  // Quêtes (12/12/2026) : une partie sauvegardée avant elles se rejoue sans.
+  quetes: null,
+};
+
+/** Options d'une partie sauvegardée : les règles ajoutées depuis reprennent leur ancienne valeur. */
+export function optionsSauvegardees(options: Partial<OptionsRegles>): Partial<OptionsRegles> {
+  const resultat = { ...options };
+  for (const [cle, valeur] of Object.entries(REGLES_AVANT_RELANCES)) {
+    if (!(cle in resultat)) (resultat as Record<string, unknown>)[cle] = valeur;
+  }
+  return resultat;
+}
