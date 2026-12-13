@@ -1,7 +1,7 @@
 # Construit la page du jeu (npm run build → dist/) et la publie sur GitHub Pages.
-# GitHub Pages ne sert que des fichiers statiques : le menu, la bibliothèque de cartes,
-# les règles, les options et « Jouer seul (test) » marchent ; les parties en ligne
-# (créer / rejoindre) ont besoin du serveur Node et ne marchent pas ici.
+# GitHub Pages ne sert que des fichiers statiques. Depuis les comptes (13/12/2026), la page
+# s'ouvre sur « Se connecter » et tout passe par le serveur Node : ici, on ne dépasse
+# plus l'écran de connexion (voir README.md, « Voir le site »).
 name: Publier sur GitHub Pages
 
 on:

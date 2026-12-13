@@ -1,6 +1,6 @@
 # game_card — copie de travail d'ERASER
 
-Copie du projet ERASER de Julian ([Juliancoline/Eraser](https://github.com/Juliancoline/Eraser)), commit `79d49e9`, avec tout son historique. Elle sert à travailler les graphismes et la direction artistique et à faire des propositions, sans toucher au dépôt de Julian.
+Copie du projet ERASER de Julian ([Juliancoline/Eraser](https://github.com/Juliancoline/Eraser)), avec tout son historique, à jour du commit `bda9bf9` de Julian (13/12/2026 : un deck par joueur, comptes, Collection, « Mes decks »). Elle sert à travailler les graphismes et la direction artistique et à faire des propositions, sans toucher au dépôt de Julian.
 
 - Règles, décisions et architecture du jeu : [`CLAUDE.md`](CLAUDE.md).
 - Direction artistique actuelle : [`docs/direction-artistique/`](docs/direction-artistique/) (charte, maquettes, couleurs, polices).
@@ -8,12 +8,15 @@ Copie du projet ERASER de Julian ([Juliancoline/Eraser](https://github.com/Julia
 
 ## Voir le site
 
-Le workflow `.github/workflows/pages.yml` construit la page et la publie sur GitHub Pages à chaque push sur `main` ou `claude/nice-gauss-amfvjr`. Sur Pages, tout ce qui se passe dans le navigateur marche (menu, bibliothèque, règles, options, « Jouer seul (test) ») ; les parties en ligne, qui ont besoin du serveur Node, non.
+Le workflow `.github/workflows/pages.yml` construit la page et la publie sur GitHub Pages à chaque push sur `main` ou `claude/nice-gauss-amfvjr`. Attention : depuis les comptes de Julian (13/12/2026), la page s'ouvre sur « Se connecter » et tout passe par le serveur (compte, collection, decks, « Jouer seul » compris). Sur Pages, qui ne sert que des fichiers, on ne dépasse donc plus l'écran de connexion. Le jeu complet est celui de Julian, https://jouer.erarer.fr, ou en local.
 
-En local :
+En local (deux terminaux) : le serveur, avec une base en mémoire, un code de testeur qui ouvre toutes les cartes, et les e-mails de confirmation écrits dans le terminal ; puis la page.
 
 ```bash
-npm install
+DOSSIER_BASE=memoire CODE_TESTEUR=essai npm start
+```
+
+```bash
 npm run dev
 ```
 
