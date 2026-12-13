@@ -280,3 +280,135 @@ button[data-info], [data-action][data-info] { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ------------------------------------------------------------------ proposition « Application » : l'affiche */
+@font-face { font-family: 'Barlow Semi Condensed'; src: url(./polices/barlow-semi-condensed-latin-600-normal.woff2) format('woff2'); font-weight: 600; font-display: swap; }
+.carte-jeu.theme-application { border-radius: 5% / 3.6%; box-shadow: 0 .15rem .35rem rgba(0, 0, 0, .4), 0 .5rem 1.2rem rgba(0, 0, 0, .3); }
+.theme-application .nom {
+  left: calc(74 * var(--u)); top: calc(150 * var(--u)); width: calc(236 * var(--u)); height: calc(36 * var(--u)); justify-content: flex-start;
+  font-family: 'IM Fell English SC', serif; letter-spacing: calc(.4 * var(--u)); color: #FAF7EF; text-shadow: none;
+}
+.theme-application .type {
+  left: calc(76 * var(--u)); top: calc(135 * var(--u)); width: calc(232 * var(--u)); height: calc(14 * var(--u)); text-align: left;
+  font-family: 'Barlow Semi Condensed', sans-serif; font-style: normal; font-weight: 700; text-transform: uppercase;
+  font-size: calc(10 * var(--u)); line-height: calc(14 * var(--u)); letter-spacing: calc(1.8 * var(--u)); color: #F6D49B;
+  /* Une ombre d'encre sous les lettres, pour les lire sur les rubans clairs de l'image. */
+  filter: drop-shadow(0 calc(.6 * var(--u)) calc(1.2 * var(--u)) rgba(13, 11, 10, .9));
+}
+.theme-application.gabarit-sort .nom { top: calc(236 * var(--u)); }
+.theme-application.gabarit-sort .type { top: calc(221 * var(--u)); }
+.theme-application.gabarit-batiment .nom { top: calc(184 * var(--u)); }
+.theme-application.gabarit-batiment .type { top: calc(169 * var(--u)); }
+.theme-application .texte {
+  left: calc(76 * var(--u)); width: calc(228 * var(--u)); top: calc(314 * var(--u)); height: calc(118 * var(--u));
+  font-family: 'EB Garamond', serif; font-weight: 500; line-height: 1.18; color: #211E1A; text-align: left;
+}
+.theme-application.avec-ambiance .texte { height: calc(84 * var(--u)); }
+.theme-application.gabarit-sort .texte { top: calc(298 * var(--u)); height: calc(134 * var(--u)); }
+.theme-application.gabarit-sort.avec-ambiance .texte { height: calc(100 * var(--u)); }
+.theme-application.gabarit-batiment .texte { top: calc(302 * var(--u)); height: calc(130 * var(--u)); }
+.theme-application.gabarit-batiment.avec-ambiance .texte { height: calc(96 * var(--u)); }
+.theme-application .ambiance, .theme-application.gabarit-sort .ambiance, .theme-application.gabarit-batiment .ambiance {
+  left: calc(76 * var(--u)); width: calc(228 * var(--u)); top: calc(404 * var(--u)); height: calc(30 * var(--u)); padding-top: 0;
+  justify-content: flex-start; text-align: left; font-family: 'EB Garamond', serif; font-style: italic; color: #6D645A; line-height: 1.12;
+}
+.theme-application .ambiance::before, .theme-application.gabarit-sort .ambiance::before { display: none; }
+.theme-application .mot-cle { font-variant: small-caps; font-weight: 700; letter-spacing: .02em; color: #7F3430; }
+.theme-application .mot-cle:hover { color: #682522; text-decoration: underline dotted; }
+.theme-application .ligne.actif.etat-utilise, .theme-application .ligne.actif.etat-refuse { color: #9a9084; }
+.theme-application .mention { color: #6D645A; }
+
+/* Cartes full art (classe full-art) : le texte en crème sur le verre fumé. */
+.theme-application.full-art .texte { color: #EEE7DA; }
+.theme-application.full-art .mot-cle { color: #F6D49B; }
+.theme-application.full-art .mot-cle:hover { color: #fff0d0; }
+.theme-application.full-art .mention, .theme-application.full-art .ambiance { color: #b9ae9c; }
+.theme-application.full-art .ligne.actif.etat-utilise, .theme-application.full-art .ligne.actif.etat-refuse { color: #8d8579; }
+
+/* Cartes holographiques (classe holo-<variante>). Le foil est posé zone par zone (masques du thème) ; la carte
+   s'incline sous la souris (--px, --py de 0 à 1, posés par la page) et le foil, le reflet et la lueur glissent avec elle.
+   Elle revient à plat en douceur quand la souris part. Une carte ordinaire s'incline un peu moins, avec un simple
+   reflet blanc. */
+.carte-jeu.theme-application { transition: transform .6s cubic-bezier(.2,.8,.25,1), box-shadow .6s; }
+.carte-jeu.theme-application:hover {
+  transition-duration: .1s;
+  transform: perspective(800px) rotateX(calc((.5 - var(--py, .5)) * 20deg)) rotateY(calc((var(--px, .5) - .5) * 24deg)) scale(1.04);
+  box-shadow: calc((.5 - var(--px, .5)) * 30px) calc((.5 - var(--py, .5)) * 30px + 16px) 32px rgba(0, 0, 0, .55);
+}
+.carte-jeu.theme-application[class*="holo-"] { will-change: transform; }
+.carte-jeu.theme-application[class*="holo-"]:hover {
+  transition-duration: .1s;
+  transform: perspective(800px) rotateX(calc((.5 - var(--py, .5)) * 28deg)) rotateY(calc((var(--px, .5) - .5) * 34deg)) scale(1.05);
+  box-shadow: calc((.5 - var(--px, .5)) * 40px) calc((.5 - var(--py, .5)) * 40px + 18px) 38px rgba(0, 0, 0, .6);
+}
+.theme-application .foil, .theme-application .reflet, .theme-application .lueur {
+  position: absolute; inset: 0; border-radius: 5% / 3.6%; pointer-events: none;
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.theme-application .foil.tex-bandes {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cpath d='M53.2 24.5 L53.8 26.4 L55.6 26.9 L53.8 27.5 L53.2 29.3 L52.7 27.5 L50.8 26.9 L52.7 26.4Z' fill='%23fff' opacity='0.54'/%3E%3Cpath d='M85.5 57.2 L86.0 59.0 L87.9 59.6 L86.0 60.1 L85.5 62.0 L84.9 60.1 L83.1 59.6 L84.9 59.0Z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M36.6 11.1 L38.0 15.7 L42.6 17.1 L38.0 18.4 L36.6 23.1 L35.3 18.4 L30.6 17.1 L35.3 15.7Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M17.8 66.1 L18.3 68.0 L20.2 68.5 L18.3 69.1 L17.8 70.9 L17.2 69.1 L15.4 68.5 L17.2 68.0Z' fill='%23fff' opacity='0.97'/%3E%3Cpath d='M99.9 90.2 L100.4 92.1 L102.3 92.6 L100.4 93.2 L99.9 95.0 L99.3 93.2 L97.5 92.6 L99.3 92.1Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M64.3 150.0 L64.8 151.9 L66.7 152.4 L64.8 152.9 L64.3 154.8 L63.8 152.9 L61.9 152.4 L63.8 151.9Z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M24.2 65.3 L24.8 67.2 L26.6 67.7 L24.8 68.2 L24.2 70.1 L23.7 68.2 L21.8 67.7 L23.7 67.2Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M89.2 105.3 L89.7 107.1 L91.6 107.7 L89.7 108.2 L89.2 110.1 L88.6 108.2 L86.8 107.7 L88.6 107.1Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M101.1 58.2 L101.7 60.1 L103.5 60.6 L101.7 61.1 L101.1 63.0 L100.6 61.1 L98.7 60.6 L100.6 60.1Z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M98.1 73.5 L99.4 78.1 L104.1 79.5 L99.4 80.8 L98.1 85.5 L96.7 80.8 L92.1 79.5 L96.7 78.1Z' fill='%23fff' opacity='0.89'/%3E%3Cpath d='M74.8 140.0 L75.8 143.4 L79.2 144.4 L75.8 145.4 L74.8 148.8 L73.8 145.4 L70.4 144.4 L73.8 143.4Z' fill='%23fff' opacity='0.65'/%3E%3Cpath d='M124.7 107.0 L125.5 109.5 L127.9 110.2 L125.5 111.0 L124.7 113.4 L124.0 111.0 L121.5 110.2 L124.0 109.5Z' fill='%23fff' opacity='0.54'/%3E%3Cpath d='M49.6 74.9 L50.6 78.3 L54.0 79.3 L50.6 80.2 L49.6 83.7 L48.6 80.2 L45.2 79.3 L48.6 78.3Z' fill='%23fff' opacity='0.86'/%3E%3Cpath d='M47.8 150.6 L48.3 152.4 L50.2 153.0 L48.3 153.5 L47.8 155.4 L47.2 153.5 L45.4 153.0 L47.2 152.4Z' fill='%23fff' opacity='0.76'/%3E%3Cpath d='M29.1 50.0 L30.4 54.6 L35.1 56.0 L30.4 57.3 L29.1 62.0 L27.7 57.3 L23.1 56.0 L27.7 54.6Z' fill='%23fff' opacity='0.71'/%3E%3Cpath d='M150.2 11.4 L151.2 14.8 L154.6 15.8 L151.2 16.8 L150.2 20.2 L149.2 16.8 L145.8 15.8 L149.2 14.8Z' fill='%23fff' opacity='0.67'/%3E%3Cpath d='M57.2 73.5 L58.6 78.1 L63.2 79.5 L58.6 80.8 L57.2 85.5 L55.9 80.8 L51.2 79.5 L55.9 78.1Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M18.2 42.6 L18.8 44.5 L20.6 45.0 L18.8 45.6 L18.2 47.4 L17.7 45.6 L15.8 45.0 L17.7 44.5Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M110.6 96.4 L112.0 101.0 L116.6 102.4 L112.0 103.7 L110.6 108.4 L109.3 103.7 L104.6 102.4 L109.3 101.0Z' fill='%23fff' opacity='0.64'/%3E%3Cpath d='M62.6 103.2 L63.2 105.1 L65.0 105.6 L63.2 106.2 L62.6 108.0 L62.1 106.2 L60.2 105.6 L62.1 105.1Z' fill='%23fff' opacity='0.97'/%3E%3Cpath d='M58.0 90.9 L59.4 95.5 L64.0 96.9 L59.4 98.2 L58.0 102.9 L56.7 98.2 L52.0 96.9 L56.7 95.5Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M120.8 20.5 L121.5 22.9 L124.0 23.7 L121.5 24.4 L120.8 26.9 L120.1 24.4 L117.6 23.7 L120.1 22.9Z' fill='%23fff' opacity='0.70'/%3E%3C/svg%3E"), repeating-linear-gradient(115deg, #ffb3c7 0%, #ffe3a3 6%, #c9ffb8 12%, #a8f4ff 18%, #b9c3ff 24%, #f2b8ff 30%, #ffb3c7 36%);
+  background-size: 160px 160px, 260% 260%;
+  background-position: calc(var(--px, .5) * -50px) calc(var(--py, .5) * -50px), calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%);
+}
+.theme-application .foil.tex-liquide {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='640'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0.000' stop-color='%23ffb3c7'/%3E%3Cstop offset='0.083' stop-color='%23ffe3a3'/%3E%3Cstop offset='0.167' stop-color='%23c9ffb8'/%3E%3Cstop offset='0.250' stop-color='%23a8f4ff'/%3E%3Cstop offset='0.333' stop-color='%23b9c3ff'/%3E%3Cstop offset='0.417' stop-color='%23f2b8ff'/%3E%3Cstop offset='0.500' stop-color='%23ffb3c7'/%3E%3Cstop offset='0.583' stop-color='%23ffe3a3'/%3E%3Cstop offset='0.667' stop-color='%23c9ffb8'/%3E%3Cstop offset='0.750' stop-color='%23a8f4ff'/%3E%3Cstop offset='0.833' stop-color='%23b9c3ff'/%3E%3Cstop offset='0.917' stop-color='%23f2b8ff'/%3E%3Cstop offset='1.000' stop-color='%23ffb3c7'/%3E%3C/linearGradient%3E%3Cfilter id='f' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0045' numOctaves='2' seed='4' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='220' xChannelSelector='R' yChannelSelector='G'/%3E%3C/filter%3E%3Cfilter id='h' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008 .004' numOctaves='2' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 9 0 -5.2'/%3E%3C/filter%3E%3C/defs%3E%3Crect x='-120' y='-120' width='720' height='880' fill='url(%23g)' filter='url(%23f)'/%3E%3Crect width='480' height='640' filter='url(%23h)' opacity='.75'/%3E%3C/svg%3E");
+  background-size: 210% 210%;
+  background-position: calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%);
+}
+/* Selon la zone, le mode de fusion qui garde ce qu'il y a dessous. */
+.theme-application .foil-laiton { mix-blend-mode: hard-light; opacity: .95; }
+.theme-application .foil-creme { mix-blend-mode: multiply; opacity: .5; }
+.theme-application .foil-vagues { mix-blend-mode: color-dodge; opacity: .4; }
+.theme-application .foil-colonne { mix-blend-mode: color-dodge; opacity: .5; }
+.theme-application .foil-carte { mix-blend-mode: soft-light; opacity: .85; }
+/* Les reflets (fil de lumière, éclats) : invisibles à plat, ils apparaissent au survol. */
+.theme-application .reflet {
+  opacity: 0; transition: opacity .35s;
+}
+.carte-jeu.theme-application:hover .reflet { opacity: .9; }
+/* Le fil de lumière, sur toutes les cartes : une large bande de lumière blanche, douce, qui glisse en biais sous la souris,
+   bordée d'un fil plus vif, comme un vernis qui accroche la lampe. */
+.theme-application .reflet-simple {
+  background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.22) 43%, rgba(255,255,255,.55) 49.4%, rgba(255,255,255,.95) 50%, rgba(255,255,255,.55) 50.6%, rgba(255,255,255,.22) 57%, transparent 66%);
+  background-size: 200% 200%; background-position: calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%);
+  mix-blend-mode: overlay;
+}
+.carte-jeu.theme-application:hover .reflet-simple { opacity: 1; }
+/* La lueur : une tache de lumière douce sous le pointeur, comme une lampe qui se reflète sur la carte. */
+.theme-application .lueur {
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255,250,235,.55), rgba(255,250,235,.12) 28%, transparent 55%);
+  mix-blend-mode: soft-light; opacity: 0; transition: opacity .4s;
+}
+.carte-jeu.theme-application:hover .lueur { opacity: 1; }
+/* Fusion : en plus de la teinte douce, de fins éclats vifs qui seuls éclaircissent franchement. */
+.theme-application .reflet.eclats {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cpath d='M53.2 24.5 L53.8 26.4 L55.6 26.9 L53.8 27.5 L53.2 29.3 L52.7 27.5 L50.8 26.9 L52.7 26.4Z' fill='%23fff' opacity='0.54'/%3E%3Cpath d='M85.5 57.2 L86.0 59.0 L87.9 59.6 L86.0 60.1 L85.5 62.0 L84.9 60.1 L83.1 59.6 L84.9 59.0Z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M36.6 11.1 L38.0 15.7 L42.6 17.1 L38.0 18.4 L36.6 23.1 L35.3 18.4 L30.6 17.1 L35.3 15.7Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M17.8 66.1 L18.3 68.0 L20.2 68.5 L18.3 69.1 L17.8 70.9 L17.2 69.1 L15.4 68.5 L17.2 68.0Z' fill='%23fff' opacity='0.97'/%3E%3Cpath d='M99.9 90.2 L100.4 92.1 L102.3 92.6 L100.4 93.2 L99.9 95.0 L99.3 93.2 L97.5 92.6 L99.3 92.1Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M64.3 150.0 L64.8 151.9 L66.7 152.4 L64.8 152.9 L64.3 154.8 L63.8 152.9 L61.9 152.4 L63.8 151.9Z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M24.2 65.3 L24.8 67.2 L26.6 67.7 L24.8 68.2 L24.2 70.1 L23.7 68.2 L21.8 67.7 L23.7 67.2Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M89.2 105.3 L89.7 107.1 L91.6 107.7 L89.7 108.2 L89.2 110.1 L88.6 108.2 L86.8 107.7 L88.6 107.1Z' fill='%23fff' opacity='0.79'/%3E%3Cpath d='M101.1 58.2 L101.7 60.1 L103.5 60.6 L101.7 61.1 L101.1 63.0 L100.6 61.1 L98.7 60.6 L100.6 60.1Z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M98.1 73.5 L99.4 78.1 L104.1 79.5 L99.4 80.8 L98.1 85.5 L96.7 80.8 L92.1 79.5 L96.7 78.1Z' fill='%23fff' opacity='0.89'/%3E%3Cpath d='M74.8 140.0 L75.8 143.4 L79.2 144.4 L75.8 145.4 L74.8 148.8 L73.8 145.4 L70.4 144.4 L73.8 143.4Z' fill='%23fff' opacity='0.65'/%3E%3Cpath d='M124.7 107.0 L125.5 109.5 L127.9 110.2 L125.5 111.0 L124.7 113.4 L124.0 111.0 L121.5 110.2 L124.0 109.5Z' fill='%23fff' opacity='0.54'/%3E%3Cpath d='M49.6 74.9 L50.6 78.3 L54.0 79.3 L50.6 80.2 L49.6 83.7 L48.6 80.2 L45.2 79.3 L48.6 78.3Z' fill='%23fff' opacity='0.86'/%3E%3Cpath d='M47.8 150.6 L48.3 152.4 L50.2 153.0 L48.3 153.5 L47.8 155.4 L47.2 153.5 L45.4 153.0 L47.2 152.4Z' fill='%23fff' opacity='0.76'/%3E%3Cpath d='M29.1 50.0 L30.4 54.6 L35.1 56.0 L30.4 57.3 L29.1 62.0 L27.7 57.3 L23.1 56.0 L27.7 54.6Z' fill='%23fff' opacity='0.71'/%3E%3Cpath d='M150.2 11.4 L151.2 14.8 L154.6 15.8 L151.2 16.8 L150.2 20.2 L149.2 16.8 L145.8 15.8 L149.2 14.8Z' fill='%23fff' opacity='0.67'/%3E%3Cpath d='M57.2 73.5 L58.6 78.1 L63.2 79.5 L58.6 80.8 L57.2 85.5 L55.9 80.8 L51.2 79.5 L55.9 78.1Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M18.2 42.6 L18.8 44.5 L20.6 45.0 L18.8 45.6 L18.2 47.4 L17.7 45.6 L15.8 45.0 L17.7 44.5Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M110.6 96.4 L112.0 101.0 L116.6 102.4 L112.0 103.7 L110.6 108.4 L109.3 103.7 L104.6 102.4 L109.3 101.0Z' fill='%23fff' opacity='0.64'/%3E%3Cpath d='M62.6 103.2 L63.2 105.1 L65.0 105.6 L63.2 106.2 L62.6 108.0 L62.1 106.2 L60.2 105.6 L62.1 105.1Z' fill='%23fff' opacity='0.97'/%3E%3Cpath d='M58.0 90.9 L59.4 95.5 L64.0 96.9 L59.4 98.2 L58.0 102.9 L56.7 98.2 L52.0 96.9 L56.7 95.5Z' fill='%23fff' opacity='0.53'/%3E%3Cpath d='M120.8 20.5 L121.5 22.9 L124.0 23.7 L121.5 24.4 L120.8 26.9 L120.1 24.4 L117.6 23.7 L120.1 22.9Z' fill='%23fff' opacity='0.70'/%3E%3C/svg%3E"), repeating-linear-gradient(115deg, transparent 0 22px, rgba(255,255,255,.55) 24px, transparent 27px 60px);
+  background-size: 160px 160px, 300% 300%;
+  background-position: calc(var(--px, .5) * 60px) calc(var(--py, .5) * 60px), calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%);
+  mix-blend-mode: color-dodge; opacity: .12;
+}
+.carte-jeu.theme-application:hover .reflet.eclats { opacity: .5; }
+/* Laiton et crème : le nom et la ligne de type passent aussi en foil. */
+.theme-application.holo-laiton-creme .nom > span, .theme-application.holo-laiton-creme .type,
+.theme-application.holo-trio .nom > span, .theme-application.holo-trio .type {
+  background: repeating-linear-gradient(115deg, #ffb3c7 0%, #ffe3a3 6%, #c9ffb8 12%, #a8f4ff 18%, #b9c3ff 24%, #f2b8ff 30%, #ffb3c7 36%); background-size: 260% 260%; background-position: calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+/* Toutes les variantes avec du laiton : la ligne de type (or sable) passe en foil. */
+.theme-application.holo-laiton .type, .theme-application.holo-laiton-vagues .type, .theme-application.holo-liquide .type, .theme-application.holo-colonne .type {
+  background: linear-gradient(90deg, #F6D49B, #F6D49B), repeating-linear-gradient(115deg, #ffb3c7 0%, #ffe3a3 6%, #c9ffb8 12%, #a8f4ff 18%, #b9c3ff 24%, #f2b8ff 30%, #ffb3c7 36%); background-size: 100% 100%, 260% 260%;
+  background-position: 0 0, calc(var(--px, .5) * 100%) calc(var(--py, .5) * 100%); background-blend-mode: multiply;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* Le métal de la ligne de type selon la rareté (fer, cuivre, or) ; une carte holographique garde sa ligne en foil. */
+.theme-application:not([class*="holo-"]).rarete-commun:has(> .m-plat) .type { color: #C9C4BA; }
+.theme-application:not([class*="holo-"]).rarete-rare:has(> .m-plat) .type { color: #E39A74; }
+.theme-application:not([class*="holo-"]):has(> .m-degrade) .type { -webkit-background-clip: text; background-clip: text; color: transparent; }
+.theme-application:not([class*="holo-"]).rarete-commun:has(> .m-degrade) .type { background-image: linear-gradient(100deg, #DAD5CB, #8A857D 35%, #D0CBC1 55%, #77726A 80%, #C9C4BA); }
+.theme-application:not([class*="holo-"]).rarete-rare:has(> .m-degrade) .type { background-image: linear-gradient(100deg, #F3AE88, #A8532F 35%, #EBA27C 55%, #93452A 80%, #E39A74); }
+.theme-application:not([class*="holo-"]).rarete-epique:has(> .m-degrade) .type { background-image: linear-gradient(100deg, #F7E2A4, #B88E3C 35%, #F4DA98 55%, #A9802F 80%, #F6D49B); }
+
+/* Dans le jeu : la loupe tourne déjà la carte en 3D (loupe-pivot), le thème ne l'incline pas en plus ; animations
+   coupées ou mouvement réduit, aucune carte ne s'incline (classe posée par carte.ts). Les reflets suivent toujours. */
+#loupe .carte-jeu.theme-application:hover, .sans-inclinaison .carte-jeu.theme-application:hover { transform: none; }

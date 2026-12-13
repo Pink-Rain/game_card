@@ -237,7 +237,7 @@ function roue(c: string, bg: string): string {
 }
 
 /** Crâne (Khim Tay), main qui coule (Héra), chêne (Filitus), roue de gouvernail (Renanda). */
-const TRACES_DIVINITES: Record<Deck, Trace> = {
+export const TRACES_DIVINITES: Record<Deck, Trace> = {
   khim_tay: crane,
   hera: (c, bg) => `<g filter="url(#e-rugueux)">${main(c, bg)}${coulure(43, 84, 9, 4, c)}${coulure(53, 86, 13, 4.6, c)}${coulure(62, 80, 7, 3.4, c)}</g>${eclaboussures(c)}`,
   filitus: chene,

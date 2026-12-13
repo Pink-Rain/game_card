@@ -33,6 +33,17 @@ DOSSIER_BASE=memoire CODE_TESTEUR=essai npm start
 npm run dev
 ```
 
+## Le visuel des cartes « Application »
+
+Les cartes ont le visuel retenu sur la planche « ERASER · cartes, visuel Application » (artefact claude.ai, slug `18743d83-b577-414b-a069-2f644f0ecb62`, version `1797170379-01c5` du 13/12/2026). Il remplace le dessin « encre et parchemin » des cartes et de leurs dos, partout où le jeu en dessine : partie, Collection, « Mes decks », loupe, atelier. Les pions, les bâtiments sur le plateau et les écrans ne changent pas.
+
+- Le code vient tel quel du fichier `visuels/application/modifs.diff` de la planche : `src/interface/theme.ts` (le dessin), le thème branché dans `carte.ts`, ses règles à la fin de `style.css`, le logo (`logo-eraser.ts`) et la police Barlow Semi Condensed (`polices/`).
+- L'ancien dessin reste dans `carte.ts` (`dessinCarteBase`) : sans thème, le jeu le reprend.
+- Ajouté pour le jeu : la carte survolée suit le pointeur (inclinaison, reflet), comme sur la planche (`suivrePointeur` dans `carte.ts`). Dans la loupe, qui tourne déjà la carte en 3D, et quand les animations sont coupées, la carte ne s'incline pas ; le reflet reste.
+- Pas encore branché : les versions full art et holographiques (classes `full-art` et `holo-trio`, prêtes dans le thème) ne s'affichent pas encore pour les exemplaires foil et full art de la collection.
+
+Pour reprendre une nouvelle version de la planche : télécharger son `modifs.diff`, revenir au dessin d'avant (`git checkout` des fichiers du thème) et l'appliquer avec `git apply`.
+
 ## Récupérer les nouveautés de Julian
 
 ```bash

@@ -13,9 +13,11 @@ import type { Deck, Modele, MotCle, Mouvement } from '../moteur/types.ts';
 import type { VuePion } from '../moteur/vue.ts';
 import {
   ajouterDecor, cleFamilles, dosSvg, ENCRE, gemme, grille, iconeMotCle, installerDessins, lisereRarete, medaillonAttaque, medaillonVie, MOTS_CLES, OR_CLAIR, ornement,
-  PARCHEMIN, PARCHEMIN_CLAIR, PARCHEMIN_FONCE, pastille, piece, ROUGE, sceau, SEPIA, svg, VERT,
+  PARCHEMIN, PARCHEMIN_CLAIR, PARCHEMIN_FONCE, pastille as pastilleBase, piece, ROUGE, sceau, SEPIA, svg, VERT,
 } from './dessin.ts';
 import type { Famille } from './dessin.ts';
+import { reglages } from './options.ts';
+import { THEME } from './theme.ts';
 
 export type { Famille } from './dessin.ts';
 
@@ -64,7 +66,7 @@ export interface EtatActif {
   donnees?: Record<string, string | number>;
 }
 
-const attributs = (d: Record<string, string | number> | undefined) => Object.entries(d ?? {}).map(([k, v]) => ` data-${k}="${echapper(String(v))}"`).join('');
+export const attributs = (d: Record<string, string | number> | undefined) => Object.entries(d ?? {}).map(([k, v]) => ` data-${k}="${echapper(String(v))}"`).join('');
 
 /**
  * Texte de règles : une pastille en tête des lignes « Passif : » et « Actif : » à la place du libellé, les mots-clés
@@ -82,6 +84,7 @@ export function texteRegles(effet: string, _categorie = '', actifs: readonly Eta
     if (genre === 'passif' && mots.length && mots.every(estMotCle)) return `<p class="ligne mots-cles">${mots.map((m) => gras(echapper(m), '.')).join(' ')}</p>`;
     const propre = corps.charAt(0).toUpperCase() + corps.slice(1);
     const html = echapper(propre).replace(MOTIF_MOTS_CLES, (mot: string) => gras(mot));
+    const pastille = THEME.pastille ?? pastilleBase;
     if (genre === 'passif') return `<p class="ligne passif">${pastille('passif')}${html}</p>`;
     if (genre === 'actif') {
       const e = actifs[rangActif++];
@@ -159,7 +162,7 @@ export function famillesCadre(f: Pick<Fiche, 'famille' | 'coutFaveurs'>): Famill
 
 // ---------------------------------------------------------------- dessin
 
-const classeSimple = (r: string) => r.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const classeSimple = (r: string) => r.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export interface OptionsCarte {
   /** data-action de la carte, et attributs data-* supplémentaires. */
@@ -177,10 +180,10 @@ export interface OptionsCarte {
 
 const TITRE = "font-family:'IM Fell English SC',serif;";
 const TEXTE = "font-family:'EB Garamond',serif;";
-const CHIFFRES_ROMAINS = ['', 'I', 'II', 'III'];
+export const CHIFFRES_ROMAINS = ['', 'I', 'II', 'III'];
 
 /** Cases marquées d'une grille 7 × 7 et flèches des directions qui continuent au-delà. */
-function motif(m: Mouvement): { marquee: (dx: number, dy: number) => boolean; fleches: readonly (readonly [number, number])[]; nombre: string } {
+export function motif(m: Mouvement): { marquee: (dx: number, dy: number) => boolean; fleches: readonly (readonly [number, number])[]; nombre: string } {
   const cases = new Set<string>();
   if (m.saut) for (const [dx, dy] of m.directions) cases.add(`${dx},${dy}`);
   else for (const [dx, dy] of m.directions) for (let i = m.min ?? 1; i <= Math.min(m.cases, 3); i++) cases.add(`${dx * i},${dy * i}`);
@@ -220,7 +223,7 @@ function bandeNiveaux(f: Fiche, o: OptionsCarte): string {
  * rareté. Il est dessiné une seule fois par combinaison, rangé avec les dégradés communs, puis chaque carte qui le
  * partage le reprend par un simple renvoi (`<use>`) au lieu de le redessiner. Hors navigateur, il est écrit en entier.
  */
-function decor(id: string, dessin: () => string): string {
+export function decor(id: string, dessin: () => string): string {
   if (typeof document === 'undefined') return dessin();
   if (!document.getElementById(id)) ajouterDecor(id, dessin());
   return `<use href="#${id}"/>`;
@@ -234,9 +237,12 @@ function empreinte(texte: string): string {
 }
 
 /** Décor nommé d'après son propre dessin : deux cartes qui ont la même grille de déplacement partagent la même. */
-const decorPartage = (prefixe: string, dessin: string) => decor(`${prefixe}-${empreinte(dessin)}`, () => dessin);
+export const decorPartage = (prefixe: string, dessin: string) => decor(`${prefixe}-${empreinte(dessin)}`, () => dessin);
 
-type Gabarit = 'sort' | 'grilles' | 'plein';
+export type Gabarit = 'sort' | 'grilles' | 'plein';
+
+/** Gabarit d'une carte : sort, pion avec ses grilles, ou carte pleine (bâtiment, jeton sans grilles). */
+export const gabaritDe = (f: Fiche): Gabarit => (f.categorie === 'Sort' ? 'sort' : f.deplacement && f.portee ? 'grilles' : 'plein');
 
 /** Cadre, parchemin, cartouche du nom, gemme de rareté et zone d'illustration du gabarit. */
 function dessinFond(cle: string, premiere: Famille, gabarit: Gabarit, rarete: string): string {
@@ -258,7 +264,8 @@ function dessinFond(cle: string, premiere: Famille, gabarit: Gabarit, rarete: st
   return s;
 }
 
-function dessinCarte(f: Fiche, o: OptionsCarte): string {
+/** Le dessin du visuel de base (« encre et parchemin »). */
+export function dessinCarteBase(f: Fiche, o: OptionsCarte): string {
   const familles = famillesCadre(f), cle = cleFamilles(familles), premiere = familles[0]!;
   const gabarit: Gabarit = f.categorie === 'Sort' ? 'sort' : f.deplacement && f.portee ? 'grilles' : 'plein';
   const rarete = classeSimple(f.rarete) || 'aucune';
@@ -287,6 +294,42 @@ function dessinCarte(f: Fiche, o: OptionsCarte): string {
   return svg('0 0 320 448', s, 'dessin-carte');
 }
 
+/** Le dessin de la carte : celui du thème, sinon celui du visuel de base. */
+const dessinCarte = (f: Fiche, o: OptionsCarte) => (THEME.carte ?? dessinCarteBase)(f, o);
+
+/** Dégradés et motifs propres au thème, posés une fois avec ceux de dessin.ts. */
+function installerTheme(): void {
+  installerDessins();
+  if (THEME.defs && typeof document !== 'undefined' && !document.getElementById('defs-theme')) ajouterDecor('defs-theme', THEME.defs());
+  suivrePointeur();
+}
+
+let pointeurSuivi = false;
+
+/**
+ * La position du pointeur sur la carte survolée, en variables CSS (--mx, --my en % ; --px, --py de 0 à 1) : le thème
+ * s'en sert pour incliner la carte et faire glisser ses reflets et son foil. Posé une fois pour toute la page (partie,
+ * Collection, éditeur de decks, atelier). Animations coupées (options) ou mouvement réduit (système) : la carte ne
+ * s'incline plus (classe `sans-inclinaison` de la page), les reflets restent.
+ */
+function suivrePointeur(): void {
+  if (pointeurSuivi || typeof document === 'undefined') return;
+  pointeurSuivi = true;
+  const reduit = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  document.addEventListener('pointermove', (e) => {
+    document.documentElement.classList.toggle('sans-inclinaison', reglages().vitesseAnimations === 0 || !!reduit?.matches);
+    const c = (e.target as Element | null)?.closest?.<HTMLElement>('.carte-jeu');
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    c.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+    c.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+    c.style.setProperty('--px', x.toFixed(3));
+    c.style.setProperty('--py', y.toFixed(3));
+  }, { passive: true });
+}
+
 /** Tailles déjà ajustées (en unités de la maquette), par nom et par texte : évite de remesurer à chaque rendu. */
 const taillesNoms = new Map<string, number>();
 const taillesTextes = new Map<string, number>();
@@ -295,10 +338,10 @@ const cleTexte = (f: Fiche, html: string) => `${classeSimple(f.categorie)}|${htm
 
 /** Une carte complète, dessinée dans un repère de 320 × 448 : elle garde ses proportions à n'importe quelle taille. */
 export function carteHtml(f: Fiche, o: OptionsCarte = {}): string {
-  installerDessins();
+  installerTheme();
   const categorie = f.categorie === 'Sort' ? 'sort' : f.categorie === 'Bâtiment' ? 'batiment' : 'pion';
   const ambiance = (f.ambiance ?? '').trim();
-  const classes = ['carte-jeu', `deck-${f.famille}`, `rarete-${classeSimple(f.rarete)}`, `categorie-${classeSimple(f.categorie)}`, `gabarit-${categorie}`, ...(ambiance ? ['avec-ambiance'] : []), ...(o.classes ?? [])];
+  const classes = ['carte-jeu', `theme-${THEME.id}`, `deck-${f.famille}`, `rarete-${classeSimple(f.rarete)}`, `categorie-${classeSimple(f.categorie)}`, `gabarit-${categorie}`, ...(ambiance ? ['avec-ambiance'] : []), ...(o.classes ?? [])];
   const action = o.action ? ` data-action="${o.action}" role="button" tabindex="0"` : '';
   const style = o.largeur ? ` style="--l:${o.largeur}"` : '';
   const types = f.types.filter((t) => t !== f.categorie);
@@ -308,7 +351,7 @@ export function carteHtml(f: Fiche, o: OptionsCarte = {}): string {
   const cle = cleTexte(f, texte) + (ambiance ? '|ambiance' : '');
   const tNom = taillesNoms.get(f.nom), tTexte = taillesTextes.get(cle), tAmbiance = taillesAmbiances.get(`${categorie}|${ambiance}`);
   return `<div class="${classes.join(' ')}"${action}${attributs(o.donnees)}${style}${o.titre ? ` title="${echapper(o.titre)}"` : ''}>
-    ${dessinCarte(f, o)}<span class="grain"></span>
+    ${dessinCarte(f, o)}${THEME.grain === false ? '' : '<span class="grain"></span>'}${THEME.surcouche?.(f, o) ?? ''}
     <span class="nom"${tNom ? ` style="--taille:${tNom}" data-ajuste="1"` : ''}><span>${echapper(f.nom)}</span></span>
     <span class="type">${echapper(type)}</span>
     <span class="texte"${tTexte ? ` style="--taille:${tTexte}" data-ajuste="1"` : ''} data-cle="${echapper(cle)}"><span class="lignes">${texte}</span></span>${ambiance ? `
@@ -333,7 +376,7 @@ export function ajusterTextes(racine: ParentNode): void {
   for (const nom of racine.querySelectorAll<HTMLElement>('.carte-jeu .nom:not([data-ajuste])')) {
     const interieur = nom.firstElementChild as HTMLElement | null;
     if (!interieur || !nom.clientWidth) continue;
-    let taille = 18;
+    let taille = THEME.tailles?.nom ?? 18;
     nom.style.setProperty('--taille', String(taille));
     while (interieur.offsetWidth > nom.clientWidth && taille > 8) nom.style.setProperty('--taille', String(taille -= 0.5));
     nom.dataset.ajuste = '1';
@@ -344,7 +387,7 @@ export function ajusterTextes(racine: ParentNode): void {
     const interieur = t.firstElementChild as HTMLElement | null;
     if (!interieur || !t.clientHeight) continue;
     // Le texte part d'une taille confortable et ne se réduit que s'il ne tient pas dans son cadre.
-    let taille = t.closest('.gabarit-sort') ? 21 : 19;
+    let taille = t.closest('.gabarit-sort') ? THEME.tailles?.texteSort ?? 21 : THEME.tailles?.texte ?? 19;
     t.style.setProperty('--taille', String(taille));
     while (interieur.offsetHeight > t.clientHeight + 0.5 && taille > 7) t.style.setProperty('--taille', String(taille -= 0.5));
     t.dataset.ajuste = '1';
@@ -354,7 +397,7 @@ export function ajusterTextes(racine: ParentNode): void {
   for (const a of racine.querySelectorAll<HTMLElement>('.carte-jeu .ambiance:not([data-ajuste])')) {
     const interieur = a.firstElementChild as HTMLElement | null;
     if (!interieur || !a.clientHeight) continue;
-    let taille = TAILLE_AMBIANCE;
+    let taille = THEME.tailles?.ambiance ?? TAILLE_AMBIANCE;
     a.style.setProperty('--taille', String(taille));
     while (interieur.offsetHeight > a.clientHeight + 0.5 && taille > 7) a.style.setProperty('--taille', String(taille -= 0.5));
     a.dataset.ajuste = '1';
@@ -363,13 +406,17 @@ export function ajusterTextes(racine: ParentNode): void {
   }
 }
 
+/** Ce que le dos d'une carte peut montrer d'elle quand on la retourne (sa rareté, ses couleurs). */
+export type CarteDuDos = Pick<Modele, 'deck' | 'coutFaveurs' | 'rarete' | 'categorie'>;
+
 /** Dos de carte : celui d'un deck (pioche, main adverse) ou, sans deck connu, celui des universelles. */
-export function dosHtml(famille: Famille | null, o: { largeur?: string; classes?: string[] } = {}): string {
-  installerDessins();
+export function dosHtml(famille: Famille | null, o: { largeur?: string; classes?: string[]; carte?: CarteDuDos; variante?: string; titre?: string } = {}): string {
+  installerTheme();
   const style = o.largeur ? ` style="--l:${o.largeur}"` : '';
   const f = famille ?? 'universelles';
-  const nom = f === 'universelles' || f === 'neutre' ? 'Universelles' : NOMS_DECKS[f];
-  return `<div class="dos-carte deck-${f} ${(o.classes ?? []).join(' ')}"${style}>${dosSvg(f, nom)}<span class="grain"></span></div>`;
+  const nom = o.titre ?? (f === 'universelles' || f === 'neutre' ? 'Universelles' : NOMS_DECKS[f]);
+  const dessin = THEME.dos ? THEME.dos(f, nom, o.carte, o.variante) : dosSvg(f, nom);
+  return `<div class="dos-carte theme-${THEME.id} deck-${f} ${(o.classes ?? []).join(' ')}"${style}>${dessin}${THEME.grain === false ? '' : '<span class="grain"></span>'}</div>`;
 }
 
 /** Icône d'un mot-clé avec son infobulle (légendes, filtres de la bibliothèque). */
