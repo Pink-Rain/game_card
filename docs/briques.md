@@ -52,7 +52,7 @@ Les traductions sont dans des fichiers séparés de l'export : régénérer `dat
 
 Le coût de pose de la carte (dollars, faveurs) n'est pas ici : il reste dans l'export.
 
-Vocabulaire : depuis le 12/12/2026, les cartes et l'écran disent « PO » (Pièces d'Or) pour les dollars et « Prière » pour une relance. Les identifiants de ce format ne changent pas (`dollars`, `reroll`).
+Vocabulaire : depuis le 12/12/2026, les cartes et l'écran disent « PO » (Pièces d'Or) pour les dollars ; l'identifiant `dollars` ne change pas. Les Prières (relances, ressource `reroll`) n'existent plus depuis le 13/12/2026.
 
 ## Sélecteur (`cible`, `a`, `b`, `de`, `vers`, `source`)
 
@@ -128,7 +128,12 @@ Une portée `L` (comme le déplacement du cavalier) vise les pions adverses situ
 
 - `utilisations_par_tour` (champ de la capacité) : l'actif sert ce nombre de fois dans le tour. La limite « un actif de pion (ou de bâtiment) par tour » compte les pions et les bâtiments qui ont servi, pas les utilisations : la deuxième utilisation du même pion n'y compte pas, comme un actif rejoué par `declencher_actif`.
 - Deux capacités `actif` sur une carte : le joueur choisit l'une des deux (action `activer`, champ `capacite` : rang de l'actif parmi les actifs de la carte, 0 par défaut), une seule par tour ; le coût et la condition sont ceux de l'actif choisi.
+- Coût : `raisonNePeutPasActiver` refuse aussi un actif dont le coût ne peut pas être payé (« Ressources insuffisantes. »). L'interface s'en sert pour le halo des pions et des bâtiments : il ne signale qu'un actif utilisable maintenant.
 - Aura `limite_actifs` : `{"brique": "limite_actifs", "batiments": 3}` (ou `pions`) porte la limite du propriétaire à ce nombre ; chaque bâtiment reste limité à ses propres utilisations.
+
+### Poses en plusieurs temps
+
+Un effet qui pose plusieurs pions, jetons ou pièges demande toutes les cases avant d'en poser un seul (`choisirCases` de `src/moteur/effets.ts`). Chaque question porte, dans `decision.poses`, les cases déjà choisies et ce qui y arrivera (`{ case, modele }` ; `modele` est l'`id` d'une carte ou d'un jeton, ou `piege`) : ces cases ne sont plus proposées, et l'interface y dessine un jeton provisoire. Une suite d'invocations d'une même brique (`invoquerCartes`, La compagnie de la Rose Ardente) rappelle de la même façon les pions des invocations précédentes.
 
 ### Déplacements
 
@@ -153,6 +158,7 @@ Ajoutés le 12/12/2026 avec la retraduction du deck Héra ; testés dans `tests/
 - `infecter` : `"condition": {"cible_precedente_morte": true}` n'infecte que si la cible de la brique précédente a été éliminée (Saignée : « s'il meurt, sa case devient infectée »). Avec `"cases": {"qui": "cible_precedente", "objet": "case"}`, c'est la case qu'elle occupait.
 - Compteurs `pions_allies` (vos pions en jeu, jetons et pions bâtiments compris, Empereurs exclus : Framansia) et `pions_cimetieres` (cartes de pion des deux cimetières : Cauchemar).
 - `"qui": "aleatoire"` est un tirage, pas un ciblage : Camouflage n'en protège pas (Rosariel, l'enfant maudit). S'il n'y a personne à tirer, un sort ou un actif qui n'a encore rien fait est refusé, comme pour un choix sans cible.
+- Tirages et choix : quand un effet tire au sort puis demande un choix (une case, une cible), la réponse fait rejouer la brique depuis son début ; tout tirage fait avant le choix passe donc par `tirerUneFois` (le résultat est gardé avec les réponses) : pion tiré du cimetière (`invoquer_du_cimetiere` avec `"choix": "aleatoire"` : Saa Vie, Crypte de la Cité Eternelle, Résurrection), cibles `"qui": "aleatoire"`, valeur `{"hasard": [min, max]}`. Avant le 12/12/2026, Saa Vie annonçait un pion et pouvait en invoquer un autre (trouvé par les parties simulées).
 - `chercher` avec `"deck": "aleatoire"` et `"destination": "pose_gratuite"` : le deck est tiré une seule fois, avant le choix de la case (Portail de Rasdanar) ; sans case de déploiement libre, l'actif est refusé avant d'être payé.
 
 ### Ajouts du deck Filitus

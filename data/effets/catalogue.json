@@ -154,7 +154,8 @@
     "faveurs_x",
     "x_min",
     "x_max",
-    "effets"
+    "effets",
+    "dollars_par_niveau"
   ],
   "briques": {
     "infliger": {
@@ -416,7 +417,7 @@
         "joueur",
         "sauf_decks"
       ],
-      "description": "Gagne des dollars, des faveurs ou des relances (ressource \"reroll\"). deck : un deck, une liste au choix, \"choix\", \"tous\", \"aleatoire\" (chaque faveur tirée séparément parmi les 4 decks), \"aleatoire_unique\" (un seul deck tiré pour toute la valeur) ou \"aleatoire_d4\" (un seul deck, au d4). sauf_decks : decks exclus du tirage (aleatoire, aleatoire_unique)."
+      "description": "Gagne des dollars (PO) ou des faveurs. deck : un deck, une liste au choix, \"choix\", \"tous\", \"aleatoire\" (chaque faveur tirée séparément parmi les 4 decks), \"aleatoire_unique\" (un seul deck tiré pour toute la valeur) ou \"aleatoire_d4\" (un seul deck, au d4). sauf_decks : decks exclus du tirage (aleatoire, aleatoire_unique)."
     },
     "modifier_cout": {
       "requis": [
@@ -792,6 +793,15 @@
         "resume"
       ],
       "description": "Effet trop particulier : gestionnaire dédié nommé par l'id de la carte."
+    },
+    "interdire_pioche": {
+      "requis": [
+        "joueur"
+      ],
+      "options": [
+        "duree"
+      ],
+      "description": "Le joueur ne fait pas la pioche de son prochain tour (Interdit). Les cartes piochées par un effet restent permises."
     }
   },
   "conditions": [
@@ -803,7 +813,8 @@
     "atk_min",
     "pv_min",
     "cible_zone",
-    "deja_acquis"
+    "deja_acquis",
+    "tours_depuis_arrivee_min"
   ],
   "questions_generales": {
     "G1": "« Piochez une carte » sans autre précision : prend-on la carte du dessus d'un deck au choix (proposition), ou fait-on une pioche normale (regarder 3, garder 1) ?",
@@ -836,17 +847,6 @@
     "deck_choisi",
     "carte_piochee"
   ],
-  "pieges": {
-    "bombe": {
-      "degats": 3,
-      "description": "Le premier pion qui entre sur la case subit 3 dégâts."
-    },
-    "baril": {
-      "degats": 2,
-      "infecter": true,
-      "description": "Le premier pion qui entre sur la case subit 2 dégâts et la case devient infectée."
-    }
-  },
   "reponses_generales": {
     "G1": "Tout mot-clé « piocher » ne fait piocher qu'une carte (celle du dessus d'un deck au choix) ; regarder 3 cartes n'a lieu qu'à la pioche du début de tour.",
     "G2": "Des dégâts ordinaires (Bouclier et Blindé s'appliquent).",

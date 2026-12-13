@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { estImmobilise } from '../../src/moteur/geometrie.ts';
-import { appliquer, ciblesPossibles, deplacementsPossibles, raisonNePeutPasActiver } from '../../src/moteur/partie.ts';
+import { appliquer, ciblesPossibles, deplacementsPossibles } from '../../src/moteur/partie.ts';
 import { DECKS, ErreurRegle } from '../../src/moteur/types.ts';
 import type { Action, Etat, IdJoueur, Phase } from '../../src/moteur/types.ts';
 import { choisir, donnerCarte, fixerStats, jouer, option, pion, poser, poserBatiment, positionVide, TEMOIN } from '../aide.ts';
@@ -14,7 +14,7 @@ function jusqua(e: Etat, phase: Phase, joueur: IdJoueur): Etat {
     const j = e.joueurActif;
     let a: Action;
     if (e.phase === 'pioche') {
-      a = e.pioche ? { type: 'garder_carte', joueur: j, index: 0 } : { type: 'choisir_deck', joueur: j, deck: DECKS.find((d) => e.decks[d].length)! };
+      a = e.pioche ? { type: 'garder_carte', joueur: j, index: 0 } : { type: 'piocher', joueur: j };
     } else if (e.phase === 'production') {
       const p = e.productionEnAttente[0];
       a = { type: 'choisir_production', joueur: j, batiment: p.batiment, deck: p.decks[0] };
@@ -33,16 +33,15 @@ function jouerCarte(e: Etat, id: string, extra: { case?: { x: number; y: number 
 }
 
 /** Production d'un bâtiment du joueur 0 au début de son tour suivant : gain de dollars et de faveurs Renanda. */
-function production(id: string, niveau: 1 | 2 | 3): { dollars: number; renanda: number; rerolls?: number } {
+function production(id: string, niveau: 1 | 2 | 3): { dollars: number; renanda: number } {
   let e = positionVide('actifs');
   poserBatiment(e, id, 0, 4, niveau);
   e = jusqua(e, 'actifs', 1);
-  const avant = { dollars: e.joueurs[0].dollars, renanda: e.joueurs[0].faveurs.renanda, rerolls: e.joueurs[0].rerolls };
+  const avant = { dollars: e.joueurs[0].dollars, renanda: e.joueurs[0].faveurs.renanda };
   e = jusqua(e, 'jeu', 0);
   // +1 $ de gain de début de tour, hors production.
   const r = { dollars: e.joueurs[0].dollars - avant.dollars - 1, renanda: e.joueurs[0].faveurs.renanda - avant.renanda };
-  const rerolls = e.joueurs[0].rerolls - avant.rerolls;
-  return rerolls ? { ...r, rerolls } : r;
+  return r;
 }
 
 const refus = (e: Etat, a: Action) => expect(() => appliquer(e, a)).toThrow(ErreurRegle);
@@ -284,10 +283,9 @@ describe('Renanda : cartes communes', () => {
     let e = positionVide('jeu');
     const allie = poser(e, TEMOIN, 0, 3, 1);
     poser(e, TEMOIN, 1, 3, 6);
-    const dessus = e.decks.hera[0];
+    const dessus = e.construits.piles[0][0]!;
     const main = e.joueurs[0].main.length;
     e = jouerCarte(e, 'renanda-poudre-noire');
-    e = choisir(e, option(e, { deck: 'hera' }));
     expect(pion(e, allie.uid)!.atk).toBe(4);
     expect(pion(e, allie.uid)!.base.atk).toBe(4); // permanent
     expect(e.joueurs[0].main).toHaveLength(main + 1); // une carte piochée (la Poudre noire, donnée puis jouée, ne compte pas)
@@ -343,7 +341,6 @@ describe('Renanda : cartes communes', () => {
     const main = e.joueurs[0].main.length;
     e = jouerCarte(e, 'renanda-harnais-volant');
     e = choisir(e, option(e, { pion: allie.uid }));
-    e = choisir(e, option(e, { deck: 'filitus' }));
     expect(pion(e, allie.uid)!.motsCles).toContain('Vol');
     expect(pion(e, allie.uid)!.deplacement.cases).toBe(3);
     expect(e.joueurs[0].main).toHaveLength(main + 1);
@@ -434,25 +431,6 @@ describe('Renanda : cartes communes', () => {
     expect(e.decision!.options).toHaveLength(32); // toute case libre hors des zones de déploiement
     e = choisir(e, option(e, { case: { x: 1, y: 4 } }));
     expect(e.pieges).toEqual([expect.objectContaining({ x: 1, y: 4, type: 'bombe', proprietaire: 0 })]);
-  });
-
-  it('renanda-salle-des-machines (Baie des confédérés) : 1 reroll au début du tour ; actif, un pion allié utilise son actif une seconde fois', () => {
-    expect(production('renanda-salle-des-machines', 3)).toEqual({ dollars: 0, renanda: 0, rerolls: 1 });
-    let e = positionVide('actifs');
-    const salle = poserBatiment(e, 'renanda-salle-des-machines', 0, 0);
-    const meca = poser(e, 'renanda-mecanicienne-de-bord', 0, 3, 3);
-    const a = poser(e, TEMOIN, 0, 4, 3);
-    const b = poser(e, TEMOIN, 0, 2, 3);
-    e = jouer(e, { type: 'activer', joueur: 0, source: meca.uid });
-    e = choisir(e, option(e, { pion: a.uid }));
-    e = choisir(e, option(e, { case: { x: 5, y: 3 } }));
-    expect(raisonNePeutPasActiver(e, meca.uid)).not.toBeNull(); // actif déjà utilisé
-    e = jouer(e, { type: 'activer', joueur: 0, source: salle.uid });
-    // Seule la Mécanicienne a un actif : choisie d'office. Restent le pion à déplacer et sa case.
-    e = choisir(e, option(e, { pion: b.uid }));
-    e = choisir(e, option(e, { case: { x: 1, y: 3 } }));
-    expect(pion(e, b.uid)).toMatchObject({ x: 1, y: 3 });
-    expect(pion(e, a.uid)).toMatchObject({ x: 5, y: 3 });
   });
 
   it('renanda-chantier-naval (Citadelle des Nuages) : production 1 / 2 / 3 $ ; actif, un pion allié gagne Vol jusqu\'à votre prochain tour', () => {

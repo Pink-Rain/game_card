@@ -1,0 +1,281 @@
+// Decks construits (demande de Julian du 12/12/2026, seul mode de jeu depuis le même soir) : chaque joueur a son deck (3 / 2 / 1 exemplaires selon la rareté) et sa divinité, qui lui donne 1 faveur par
+// tour ; 5 cartes au départ avec un mulligan, puis 1 carte par tour, toujours dans son propre deck ; deck vide :
+// fatigue.
+
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { appliquer, creerPartie, piocheARester } from '../src/moteur/partie.ts';
+import { MODELES } from '../src/moteur/cartes.ts';
+import { evenementsPour, vuePour } from '../src/moteur/vue.ts';
+import { ErreurRegle } from '../src/moteur/types.ts';
+import type { Action, DeckConstruit, Etat, OptionsRegles } from '../src/moteur/types.ts';
+import { jouerPartieIA } from '../src/simulation/partie.ts';
+import { donnerCarte, jouer, jouerAvec } from './aide.ts';
+
+const fois = (n: number, id: string) => Array.from({ length: n }, () => id);
+/** Deck du joueur 1 : surtout Khim Tay, un peu d'Héra et 2 cartes universelles. Deck du joueur 2 : Héra seul. */
+/** Complète un deck jusqu'à 60 cartes avec 3 exemplaires des cartes communes de ce deck qu'il n'a pas encore. */
+function completer(debut: string[], deck: string): string[] {
+  const autres = [...MODELES.values()].filter((m) => m.deck === deck && m.rarete === 'Commun' && !m.recompense && !debut.includes(m.id)).map((m) => m.id).sort();
+  const cartes = [...debut];
+  for (const id of autres) for (let i = 0; i < 3 && cartes.length < 60; i++) cartes.push(id);
+  return cartes;
+}
+const CARTES_A = completer([
+  ...['khim-tay-chevalier', 'khim-tay-guerrier', 'khim-tay-archer', 'khim-tay-mur', 'hera-guerrier', 'hera-archer'].flatMap((id) => fois(3, id)),
+  ...fois(2, 'universelles-mercenaire'),
+], 'khim_tay');
+const CARTES_B = completer([
+  ...['hera-chevalier', 'hera-guerrier', 'hera-archer', 'hera-repandeur-de-peste', 'hera-mur', 'hera-tour'].flatMap((id) => fois(3, id)),
+  ...fois(2, 'hera-chair-recousue'),
+], 'hera');
+const DECK_A: DeckConstruit = { cartes: CARTES_A, divinite: 'khim_tay' };
+const DECK_B: DeckConstruit = { cartes: CARTES_B, divinite: 'hera' };
+
+const erreur = (etat: Etat, action: Action, message?: RegExp) => expect(() => appliquer(etat, action)).toThrow(message ?? ErreurRegle);
+
+function nouvelle(options: Partial<OptionsRegles> = {}, graine = 3): Etat {
+  return creerPartie({ graine, options: { decksConstruits: [DECK_A, DECK_B], premierJoueur: 0, ...options } });
+}
+
+/** Empereurs placés : la main de départ est distribuée, le mulligan est attendu. */
+function apresPlacement(options: Partial<OptionsRegles> = {}): Etat {
+  return jouer(nouvelle(options),
+    { type: 'placer_empereurs', joueur: 0, vrai: { x: 3, y: 0 }, faux: { x: 4, y: 0 } },
+    { type: 'placer_empereurs', joueur: 1, vrai: { x: 3, y: 7 }, faux: { x: 4, y: 7 } });
+}
+
+/** Les deux joueurs gardent leur main : le tour 1 du joueur 1 commence. */
+const partieCommencee = (options: Partial<OptionsRegles> = {}) => jouer(apresPlacement(options),
+  { type: 'mulligan', joueur: 0, cartes: [] }, { type: 'mulligan', joueur: 1, cartes: [] });
+
+describe('Decks construits', () => {
+  it('crée un deck mélangé par joueur, avec sa divinité', () => {
+    const e = nouvelle();
+    expect(e.construits.piles[0]).toHaveLength(60);
+    expect([...e.construits.piles[1].map((c) => c.modele)].sort()).toEqual([...CARTES_B].sort());
+    expect([...e.construits.piles[0].map((c) => c.modele)].sort()).toEqual([...CARTES_A].sort());
+    expect(e.construits.divinites).toEqual(['khim_tay', 'hera']);
+    // Le mélange dépend de la graine.
+    expect(nouvelle({}, 3).construits.piles[0].map((c) => c.modele)).toEqual(e.construits.piles[0].map((c) => c.modele));
+  });
+
+  it('refuse une carte inconnue, un deck vide ou sans divinité', () => {
+    const avec = (a: DeckConstruit) => () => creerPartie({ graine: 1, options: { decksConstruits: [a, DECK_B] } });
+    expect(avec({ cartes: ['inconnue'], divinite: 'hera' })).toThrow(/inconnue/);
+    expect(avec({ cartes: [], divinite: 'hera' })).toThrow(/vide/);
+    expect(avec({ cartes: CARTES_A, divinite: 'universelles' as never })).toThrow(/divinité/);
+  });
+
+  it('60 cartes exactement (décision de Julian du 13/12/2026)', () => {
+    const avec = (cartes: string[]) => () => creerPartie({ graine: 1, options: { decksConstruits: [{ cartes, divinite: 'khim_tay' }, DECK_B] } });
+    expect(avec(CARTES_A.slice(0, 59))).toThrow(/59 cartes : il en faut 60\./);
+    expect(avec([...CARTES_A, ...completer([], 'renanda').slice(0, 1)])).toThrow(/61 cartes : il en faut 60\./);
+    expect(avec(CARTES_A)).not.toThrow();
+    // L'option garde une fourchette, pour revenir à « de 60 à 80 » si Julian le décide.
+    expect(() => creerPartie({ graine: 1, options: { decksConstruits: [{ cartes: CARTES_A.slice(0, 59), divinite: 'khim_tay' }, DECK_B], tailleDeck: { min: 60, max: 80 } } })).toThrow(/il en faut de 60 à 80/);
+  });
+
+  it('au plus 3 exemplaires d\'une carte commune, 2 d\'une rare, 1 d\'une épique ; aucune autre limite', () => {
+    // Taille du deck libre ici, pour ne vérifier que les exemplaires.
+    const avec = (cartes: string[]) => () => creerPartie({ graine: 1, options: { decksConstruits: [{ cartes, divinite: 'renanda' }, DECK_B], tailleDeck: { min: 1, max: 80 } } });
+    expect(avec(fois(4, 'khim-tay-chevalier'))).toThrow(/plus de 3 exemplaires/);
+    expect(avec(fois(3, 'khim-tay-interdit'))).toThrow(/plus de 2 exemplaires/);
+    expect(avec(fois(2, 'universelles-conseil-de-guerre'))).toThrow(/plus de 1 exemplaire/);
+    // Des épiques de toutes les divinités, chacune en un exemplaire, et une divinité qui n'est pas celle des cartes.
+    expect(avec(['khim-tay-dalpha-enfant-de-la-destruction', 'khim-tay-saa-vie', 'universelles-conseil-de-guerre', ...fois(2, 'khim-tay-interdit')])).not.toThrow();
+  });
+
+  it('un deck libre (parties sauvegardées avant l\'étape 5) échappe aux limites de taille et d\'exemplaires, pas aux cartes inconnues', () => {
+    const libre = (cartes: string[]): DeckConstruit => ({ cartes, divinite: 'hera', nom: 'Essai', libre: true });
+    const e = creerPartie({ graine: 1, options: { decksConstruits: [libre(fois(5, 'hera-guerrier')), DECK_B] } });
+    expect(e.construits.piles[0]).toHaveLength(5);
+    expect(() => creerPartie({ graine: 1, options: { decksConstruits: [libre(['inconnue']), DECK_B] } })).toThrow(/inconnue/);
+    expect(() => creerPartie({ graine: 1, options: { decksConstruits: [libre([]), DECK_B] } })).toThrow(/vide/);
+  });
+
+  it('distribue 5 cartes à chacun après le placement des Empereurs, puis attend le mulligan du premier joueur', () => {
+    const e = apresPlacement();
+    expect(e.phase).toBe('pioche_depart');
+    expect(e.joueurs[0].main).toHaveLength(5);
+    expect(e.joueurs[1].main).toHaveLength(5);
+    expect(e.construits.piles[0]).toHaveLength(55);
+    expect(e.construits.mulligan).toEqual([true, true]);
+    expect(e.joueurActif).toBe(0);
+    erreur(e, { type: 'mulligan', joueur: 1, cartes: [] }, /pas votre tour/);
+    erreur(e, { type: 'piocher', joueur: 0 });
+  });
+
+  it('mulligan : les cartes choisies retournent dans le deck, mélangé, et autant de nouvelles arrivent', () => {
+    let e = apresPlacement();
+    const rendues = e.joueurs[0].main.slice(0, 2).map((c) => c.uid);
+    const { etat, evenements } = jouerAvec(e, { type: 'mulligan', joueur: 0, cartes: rendues });
+    e = etat;
+    expect(e.joueurs[0].main).toHaveLength(5);
+    expect(evenements.find((ev) => ev.type === 'mulligan')).toMatchObject({ rendues: [{ uid: rendues[0] }, { uid: rendues[1] }] });
+    expect(e.construits.piles[0]).toHaveLength(55);
+    expect(e.construits.mulligan).toEqual([false, true]);
+    expect(e.joueurActif).toBe(1);
+    // L'adversaire voit le nombre de cartes, pas lesquelles.
+    const vu = evenementsPour(evenements, 1).find((ev) => ev.type === 'mulligan');
+    expect(vu).toMatchObject({ rendues: [{ modele: '?' }, { modele: '?' }], recues: [{ modele: '?' }, { modele: '?' }] });
+    // Un seul mulligan, et seulement avec ses propres cartes.
+    erreur(e, { type: 'mulligan', joueur: 1, cartes: [rendues[0]] }, /pas dans votre main/);
+  });
+
+  it('la divinité du deck donne 1 faveur au début de chaque tour ; la pioche n\'en donne plus', () => {
+    let e = partieCommencee();
+    expect(e).toMatchObject({ phase: 'jeu', tour: 1, joueurActif: 0 });
+    expect(e.joueurs[0].faveurs).toEqual({ khim_tay: 1, hera: 0, filitus: 0, renanda: 0 });
+    expect(e.joueurs[0].dollars).toBe(3);
+    expect(e.joueurs[1].faveurs.hera).toBe(0);
+    e = jouer(e, { type: 'piocher', joueur: 0 });
+    expect(e.joueurs[0].faveurs).toEqual({ khim_tay: 1, hera: 0, filitus: 0, renanda: 0 });
+    e.joueurs[0].main = [];
+    e = jouer(e, { type: 'passer', joueur: 0 });
+    expect(e.joueurs[1].faveurs.hera).toBe(1);
+  });
+
+  it('deck vide : fatigue, chacun de ses Empereurs subit 1 dégât au début de son tour', () => {
+    let e = jouer(partieCommencee(), { type: 'piocher', joueur: 0 });
+    e.joueurs[0].main = [];
+    e.construits.piles[1] = [];
+    const { etat, evenements } = jouerAvec(e, { type: 'passer', joueur: 0 });
+    const empereurs = (j: number) => etat.pions.filter((p) => p.empereur && p.proprietaire === j).map((p) => p.pv);
+    expect(empereurs(1)).toEqual([9, 9]);
+    expect(empereurs(0)).toEqual([10, 10]);
+    expect(evenements.filter((ev) => ev.type === 'degats' && ev.raison === 'fatigue')).toHaveLength(2);
+    // La fatigue peut faire perdre la partie.
+    const fin = structuredClone(e);
+    for (const p of fin.pions.filter((x) => x.proprietaire === 1 && x.empereur)) p.pv = 1;
+    expect(jouer(fin, { type: 'passer', joueur: 0 }).resultat?.vainqueur).toBe(0);
+  });
+
+  it('sans mulligan, le premier tour commence dès la distribution', () => {
+    const e = apresPlacement({ mulligan: false });
+    expect(e).toMatchObject({ phase: 'jeu', tour: 1 });
+    expect(e.joueurs[0].main).toHaveLength(5);
+  });
+
+  it('la pioche du tour prend la carte du dessus de son propre deck, sans choix', () => {
+    let e = partieCommencee();
+    expect(piocheARester(e)).toBe(true);
+    const dessus = e.construits.piles[0][0];
+    const faveurs = { ...e.joueurs[0].faveurs };
+    e = jouer(e, { type: 'piocher', joueur: 0 });
+    expect(e.pioche).toBeNull();
+    expect(e.joueurs[0].main.at(-1)).toEqual(dessus);
+    expect(e.construits.piles[0]).toHaveLength(54);
+    expect(e.construits.piles[1]).toHaveLength(55);
+    expect(e.joueurs[0].faveurs).toEqual(faveurs);
+  });
+
+  it('un deck vide ne se pioche plus : le tour peut finir sans pioche', () => {
+    const e = partieCommencee();
+    e.construits.piles[0] = [];
+    expect(piocheARester(e)).toBe(false);
+    expect(jouer(e, { type: 'passer', joueur: 0 }).joueurActif).toBe(1);
+  });
+
+  it('« piochez 2 cartes de decks aléatoires » (Moisson) pioche dans son propre deck', () => {
+    let e = jouer(partieCommencee(), { type: 'piocher', joueur: 0 });
+    e.joueurs[0].faveurs.khim_tay = 10;
+    const carte = donnerCarte(e, 0, 'khim-tay-presage');
+    const [a, b] = e.construits.piles[0];
+    e = jouer(e, { type: 'jouer_carte', joueur: 0, carte });
+    expect(e.joueurs[0].main.slice(-2)).toEqual([a, b]);
+    expect(e.construits.piles[0]).toHaveLength(52);
+    expect(e.construits.piles[1]).toHaveLength(55);
+  });
+
+  it('Conseil de guerre prend le premier pion, le premier sort et le premier bâtiment de son deck', () => {
+    let e = jouer(partieCommencee(), { type: 'piocher', joueur: 0 });
+    e.joueurs[0].dollars = 20;
+    const avant = e.construits.piles[0].length;
+    const carte = donnerCarte(e, 0, 'universelles-conseil-de-guerre');
+    const main = e.joueurs[0].main.length - 1;
+    e = jouer(e, { type: 'jouer_carte', joueur: 0, carte });
+    expect(e.construits.piles[0]).toHaveLength(avant - 3);
+    const nouvelles = e.joueurs[0].main.slice(main).map((c) => MODELES.get(c.modele)!.categorie);
+    expect(nouvelles).toEqual(['Pion', 'Sort', 'Bâtiment']);
+  });
+
+  it('Interdit : l\'adversaire ne fait pas la pioche de son prochain tour, puis pioche de nouveau', () => {
+    let e = jouer(partieCommencee(), { type: 'piocher', joueur: 0 });
+    e.joueurs[0].faveurs.khim_tay = 10;
+    const carte = donnerCarte(e, 0, 'khim-tay-interdit');
+    e = jouer(e, { type: 'jouer_carte', joueur: 0, carte });
+    e.joueurs[0].main = []; // pas de défausse de fin de tour
+    e = jouer(e, { type: 'passer', joueur: 0 });
+    expect(e.joueurActif).toBe(1);
+    expect(piocheARester(e)).toBe(false);
+    erreur(e, { type: 'piocher', joueur: 1 }, /empêche de piocher/);
+    e.joueurs[1].main = [];
+    e = jouer(e, { type: 'passer', joueur: 1 }, { type: 'piocher', joueur: 0 });
+    e.joueurs[0].main = [];
+    e = jouer(e, { type: 'passer', joueur: 0 });
+    expect(piocheARester(e)).toBe(true);
+  });
+
+  it('la vue donne la taille des deux decks et le dos des mains, sans rien révéler', () => {
+    const e = apresPlacement();
+    const v = vuePour(e, 1);
+    expect(v.construits).toEqual({ piles: [55, 55], divinites: ['khim_tay', 'hera'], mulligan: [true, true] });
+    expect(v.joueurs[0].dosMain).toEqual(fois(5, 'khim_tay'));
+    expect(v.main).toHaveLength(5);
+    expect(JSON.stringify(v)).not.toContain(e.joueurs[0].main[0].uid);
+  });
+
+  it('la partie se rejoue à l\'identique depuis sa graine et ses actions', () => {
+    const e = jouer(partieCommencee(), { type: 'piocher', joueur: 0 });
+    let r = creerPartie({ graine: e.graine, options: e.options });
+    for (const a of e.historique) r = appliquer(r, a).etat;
+    expect(r).toEqual(e);
+  });
+
+  it('l\'IA des simulations joue une partie avec deux decks construits, mulligan compris', () => {
+    const r = jouerPartieIA({ graine: 5, decks: [DECK_A, DECK_B], toursMax: 12, etatFinal: true });
+    expect(r.etat!.historique.filter((a) => a.type === 'mulligan')).toHaveLength(2);
+    expect(r.etat!.construits.piles[0].length).toBeLessThan(55);
+    expect(r.jouees[0].length + r.jouees[1].length).toBeGreaterThan(0);
+  });
+});
+
+// Les six decks de départ proposés le 12/12/2026 (data/decks-depart.json), que Julian ajuste dans l'atelier, et la
+// liste des cartes à revoir pour ce mode (data/mode-deck-a-revoir.json).
+describe('decks de départ et cartes à revoir', () => {
+  const lire = (chemin: string) => JSON.parse(readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8'));
+  const decks = (lire('data/decks-depart.json') as { decks: { id: string; nom: string; divinite: DeckConstruit['divinite']; cartes: { id: string; n: number }[] }[] }).decks;
+  const construit = (d: (typeof decks)[number]): DeckConstruit => ({ divinite: d.divinite, cartes: d.cartes.flatMap((c) => fois(c.n, c.id)) });
+
+  it('six decks : un par divinité, deux à deux divinités, aux noms et aux ids distincts', () => {
+    expect(decks).toHaveLength(6);
+    expect(new Set(decks.map((d) => d.id)).size).toBe(6);
+    expect(new Set(decks.map((d) => d.nom)).size).toBe(6);
+    const divinitesDu = (d: (typeof decks)[number]) => new Set(d.cartes.flatMap((c) => Object.keys(MODELES.get(c.id)!.coutFaveurs)));
+    expect(decks.filter((d) => divinitesDu(d).size === 1)).toHaveLength(4);
+    expect(new Set(decks.filter((d) => divinitesDu(d).size === 1).map((d) => d.divinite)).size).toBe(4);
+    expect(decks.filter((d) => divinitesDu(d).size === 2)).toHaveLength(2);
+  });
+
+  it.each(decks.map((d) => [d.nom, d] as const))('%s : accepté par le moteur, avec des pions, des sorts et des bâtiments', (_, d) => {
+    const e = creerPartie({ graine: 3, options: { decksConstruits: [construit(d), construit(d)] } });
+    expect(e.construits.piles[0]).toHaveLength(d.cartes.reduce((t, c) => t + c.n, 0));
+    const nombre = (cat: string) => d.cartes.filter((c) => MODELES.get(c.id)!.categorie === cat).reduce((t, c) => t + c.n, 0);
+    expect(nombre('Pion')).toBeGreaterThanOrEqual(20);
+    expect(nombre('Sort')).toBeGreaterThanOrEqual(10);
+    expect(nombre('Bâtiment')).toBeGreaterThanOrEqual(10);
+  });
+
+  it('la liste des cartes à revoir ne cite que des cartes et des groupes connus', () => {
+    const revoir = lire('data/mode-deck-a-revoir.json') as { groupes: { id: string }[]; cartes: { id: string; groupe: string; raison: string; piste: string }[] };
+    const groupes = new Set(revoir.groupes.map((g) => g.id));
+    for (const r of revoir.cartes) {
+      expect(MODELES.has(r.id), r.id).toBe(true);
+      expect(groupes.has(r.groupe), r.groupe).toBe(true);
+      expect(r.raison.length).toBeGreaterThan(0);
+    }
+    // Liste vide depuis le 12/12/2026 au soir : Julian a revu toutes les cartes.
+    expect(revoir.cartes).toEqual([]);
+  });
+});

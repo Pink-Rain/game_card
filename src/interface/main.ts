@@ -5,11 +5,12 @@ import { JETONS, MODELES, NOMS_DECKS } from '../moteur/cartes.ts';
 import { adversaire, casesDeploiement, casesDu, casesPortee, colonnesBatimentsAPortee, dansPlateau, dansZoneDeploiement, destinations, estDetruite, pionEn } from '../moteur/geometrie.ts';
 import { capacitesDe, deplacementsMax, limiteActifs } from '../moteur/derive.ts';
 import {
-  appliquer, casesDePose, ciblesPossibles, colonnesLibres, coutCarte, creerPartie, decksAutorises, deplacementsPossibles, enPhase, joueurAttendu,
-  faveursDePioche, peutPayer, piocheARester, piocheAvantTout, raisonCarteInjouable, raisonNePeutPasActiver, raisonNePeutPasBouger,
+  appliquer, casesDePose, ciblesPossibles, colonnesLibres, coutCapacite, coutCarte, creerPartie, deplacementsPossibles, enPhase, joueurAttendu,
+  cartesAPiocher, peutPayer, piocheARester, piocheAvantTout, raisonCarteInjouable, raisonNePeutPasActiver, raisonNePeutPasBouger,
 } from '../moteur/partie.ts';
 import { QUETES } from '../moteur/quetes.ts';
-import { DECKS } from '../moteur/types.ts';
+import { effetSpecial } from '../moteur/lexique.ts';
+import { DECKS, ErreurRegle } from '../moteur/types.ts';
 import type {
   Action, Batiment, Carte, Case, CibleModificateur, Deck, Decision, Etat, Evenement, IdJoueur, Modele, OptionDecision,
   OptionsRegles, OrdreBacASable, Phase, Pion,
@@ -18,13 +19,18 @@ import { etatPourIndices, vuePour } from '../moteur/vue.ts';
 import jetonsBruts from '../../data/cartes/jetons.json' with { type: 'json' };
 import { bilanVide, compterBilan } from '../moteur/bilan.ts';
 import type { Bilan } from '../moteur/bilan.ts';
-import { optionsSauvegardees, REGLES_PAR_DEFAUT } from '../moteur/regles.ts';
-import { ajusterTextes, carteHtml, dosHtml, echapper, famillesCadre, ficheModele, fichePion, THEMES } from './carte.ts';
+import { REGLES_PAR_DEFAUT } from '../moteur/regles.ts';
+import { choixDe, deckComplet, deckPourChoix, decksSeul } from './choix-deck.ts';
+import { actionsLoupeDeck } from './mes-decks.ts';
+import { partiesEnCours, retenirSeul, retenirSeulEnCours, seulDuCompte } from './ma-collection.ts';
+import type { DonneesSeul, PointSeul } from './ma-collection.ts';
+import { ajusterTextes, carteHtml, dosHtml, echapper, famillesCadre, ficheModele, fichePion } from './carte.ts';
 import { animerChangements, prendreInstantane } from './animations.ts';
 import { remplacerContenu } from './morph.ts';
 import type { Instantane } from './animations.ts';
-import { iconeDivinite, iconeQuete, iconeRessource, imageDeFond, installerDessins, jetonBatiment, jetonPion, pastille, PARCHEMIN_CLAIR, plateauSvg } from './dessin.ts';
-import { allerA, apresRenduEcran, clicEcran, rendreEcran, rendreFinDePartie, rendreLivret, rendrePanneauOptions, rendreSalon, saisieEcran } from './ecrans.ts';
+import { iconeDivinite, iconeQuete, MARQUE_INFECTION, MARQUE_PIEGE, iconeRessource, imageDeFond, installerDessins, jetonBatiment, jetonPion, pastille, PARCHEMIN_CLAIR, plateauSvg } from './dessin.ts';
+import { actualiserParties, demarrerComptes, sessionPerdue } from './compte.ts';
+import { allerA, apresRenduEcran, clicEcran, rendreEcran, rendreFinDePartie, rendreLivret, rendrePanneauOptions, rendreSalon, saisieEcran, soumissionEcran } from './ecrans.ts';
 import type { ContexteEcrans, DonneesFin, DonneesSalon } from './ecrans.ts';
 import { reglages } from './options.ts';
 import { appliquerZoom, cacherInfobulle, changerZoom, installerInfobulles, tailleZoomee } from './zoom.ts';
@@ -77,6 +83,8 @@ let journalOuvert = false;
 const noms = new Map<string, string>();
 /** Salon d'attente affiché au créateur d'une partie en ligne, jusqu'à ce qu'il la lance. */
 let salonOuvert = false;
+/** Reprise d'un siège mémorisé : rouvrir le salon si la partie n'a pas encore commencé. */
+let salonAuRetour = false;
 /** Panneau ouvert par-dessus la partie : règles, options, ou liste de cartes (cimetière, main révélée). */
 let panneau: { genre: 'regles' } | { genre: 'options' } | { genre: 'quetes' } | { genre: 'cimetiere' | 'main'; joueur: IdJoueur } | null = null;
 /** Bilan de la partie sur cet écran (en ligne, le serveur l'envoie). */
@@ -135,21 +143,25 @@ function notifier(texte: string): void {
 async function requete<T>(chemin: string, corps: unknown = {}): Promise<T> {
   const r = await fetch(chemin, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
   const donnees = await r.json().catch(() => ({}));
+  // Session close (expirée, ou fermée depuis un autre appareil) : retour à la connexion, hors d'une partie en cours.
+  if (r.status === 401 && !session) sessionPerdue();
   if (!r.ok) throw new Error(donnees.erreur ?? `Erreur ${r.status}`);
   return donnees as T;
 }
 
-function memoriser(s: Session): void {
-  localStorage.setItem(`lqd:${s.code}`, JSON.stringify({ jeton: s.jeton, joueur: s.joueur }));
+/** Le siège du compte dans cette partie, s'il en a un (liste des parties du compte, GET /api/parties). */
+function retrouver(code: string): Session | null {
+  const p = partiesEnCours().find((x) => x.code === code);
+  return p ? { code, jeton: p.jeton, joueur: p.joueur } : null;
 }
 
-function retrouver(code: string): Session | null {
-  try {
-    const d = JSON.parse(localStorage.getItem(`lqd:${code}`) ?? 'null');
-    return d ? { code, jeton: d.jeton, joueur: d.joueur } : null;
-  } catch {
-    return null;
-  }
+/** Lecture sur le serveur (GET), avec la même gestion des erreurs que requete. */
+async function lire<T>(chemin: string): Promise<T> {
+  const r = await fetch(chemin);
+  const donnees = await r.json().catch(() => ({}));
+  if (r.status === 401) sessionPerdue();
+  if (!r.ok) throw new Error(donnees.erreur ?? `Erreur ${r.status}`);
+  return donnees as T;
 }
 
 function connecter(s: Session): void {
@@ -273,7 +285,7 @@ function noterEvenements(evenements: Evenement[], apres?: Situes): void {
       case 'degats': {
         const vers = lieu(ev.victime);
         const source = modele(ev.source) ? ev.source : ctx?.uid;
-        const de = ev.raison === 'infection' || ev.raison === 'piege' ? undefined : lieu(source) ?? ctx?.lieu;
+        const de = ev.raison === 'infection' || ev.raison === 'piege' || ev.raison === 'fatigue' ? undefined : lieu(source) ?? ctx?.lieu;
         if (source && source !== ev.victime) cartes.push(...ref(source));
         else if (ctx && !source && ev.raison === 'effet') cartes.push({ modele: ctx.modele });
         cartes.push(...ref(ev.victime));
@@ -381,14 +393,14 @@ function noterEvenements(evenements: Evenement[], apres?: Situes): void {
 
 function recevoir(m: Message): void {
   if (m.initial) {
+    if (salonAuRetour && m.vue.nombreActions === 0 && !m.vue.resultat) salonOuvert = true;
+    salonAuRetour = false;
     journal.length = 0;
     oublierLieux();
     for (const [uid, nom] of Object.entries(m.noms ?? {})) noms.set(uid, nom);
   }
   noterNoms(m.vue.pions, m.vue.batiments);
   noterEvenements(m.evenements, m.initial ? undefined : m.vue);
-  // Une Prière ne rouvre pas le paquet (demande de Julian du 12/12/2026) : la pioche qui suit est notée comme déjà ouverte.
-  if (m.evenements.some((ev) => ev.type === 'relance')) paquetOuvert = `pioche:${m.vue.nombreActions}`;
   noterLieux(m.vue);
   for (const p of m.vue.pions) pionsVus.set(p.uid, p);
   if (loupe.dataset.agit && !m.initial) fermerLoupe();
@@ -581,16 +593,39 @@ function jouerSonPaquet(rang: number): void {
 
 // ---------------------------------------------------------------- partie sur cet écran
 
-const CLE_LOCALE = 'lqd:local';
+// La partie « Jouer seul » en cours est gardée sur le compte du joueur (POST /api/seul/en-cours), pas dans le
+// navigateur : elle se reprend depuis n'importe quel appareil. Elle est envoyée un instant après chaque action.
 interface SauvegardeLocale { graine: number; options: Partial<OptionsRegles>; actions: Action[] }
 
 function sauvegardeLocale(): SauvegardeLocale | null {
-  try { return JSON.parse(localStorage.getItem(CLE_LOCALE) ?? 'null'); } catch { return null; }
+  return seulDuCompte().enCours as SauvegardeLocale | null;
 }
+
+let minuterieSeul: number | undefined;
+let seulAEnvoyer = false;
+/** Garde la partie « Jouer seul » sur le compte (null : plus de partie en cours). */
+function ecrireSeul(d: SauvegardeLocale | null, tout = false): void {
+  retenirSeulEnCours(d as DonneesSeul | null);
+  seulAEnvoyer = true;
+  clearTimeout(minuterieSeul);
+  minuterieSeul = window.setTimeout(envoyerSeul, tout ? 0 : 800);
+}
+function envoyerSeul(): void {
+  if (!seulAEnvoyer) return;
+  seulAEnvoyer = false;
+  clearTimeout(minuterieSeul);
+  requete('/api/seul/en-cours', { donnees: seulDuCompte().enCours }).catch((err) => notifier(`Partie non enregistrée sur votre compte : ${(err as Error).message}`));
+}
+// Fermeture de la page : ce qui attend part tout de suite.
+addEventListener('pagehide', () => {
+  if (!seulAEnvoyer) return;
+  seulAEnvoyer = false;
+  navigator.sendBeacon?.('/api/seul/en-cours', new Blob([JSON.stringify({ donnees: seulDuCompte().enCours })], { type: 'application/json' }));
+});
 
 /** Message identique à celui du serveur, vu par le joueur qui doit agir (le vrai Empereur adverse reste caché). */
 function messageLocal(e: Etat, evenements: Evenement[]): Message {
-  return { vue: vuePour(e, joueurAttendu(e)), evenements, sieges: [true, true], connectes: [true, true], code: 'LOCAL', bilan: bilanLocal };
+  return { vue: vuePour(e, joueurAttendu(e)), evenements, sieges: [true, true], connectes: [true, true], code: 'LOCAL', bilan: bilanLocal, pseudos: [null, null] };
 }
 
 function noterEtat(e: Etat): void {
@@ -617,11 +652,17 @@ function demarrerLocal(s: SauvegardeLocale): void {
   bacPose = false;
   placementVrai = null;
   // Sur cet écran, le bac à sable est toujours permis (il ne change pas le déroulement des actions ordinaires).
-  // Une partie commencée avant le tour libre se rejoue avec le tour par phases.
-  // Une partie commencée avant les relances garde ses anciennes règles (faveur à la pioche, relances, etc.).
-  const options: Partial<OptionsRegles> = { ...(s.actions.length ? optionsSauvegardees(s.options) : s.options), bacASable: true };
-  if (s.options.tourLibre === undefined && s.actions.length) options.tourLibre = false;
-  let e = creerPartie({ graine: s.graine, options });
+  // Une partie enregistrée avant le jeu en decks construits seul (sans decks) ne se rejoue plus.
+  const options: Partial<OptionsRegles> = { ...s.options, bacASable: true };
+  let e: Etat;
+  try {
+    e = creerPartie({ graine: s.graine, options });
+  } catch (err) {
+    ecrireSeul(null, true);
+    notifier(s.options.decksConstruits ? `Partie illisible : ${(err as Error).message}` : 'Cette partie a été enregistrée avant le jeu en decks construits : elle ne peut plus être rejouée.');
+    if (session) quitterPartie(); else rendre();
+    return;
+  }
   try {
     for (const a of s.actions) {
       noterEtat(e);
@@ -636,7 +677,7 @@ function demarrerLocal(s: SauvegardeLocale): void {
     notifier(`Sauvegarde illisible : ${(err as Error).message}`);
   }
   etatLocal = e;
-  localStorage.setItem(CLE_LOCALE, JSON.stringify({ graine: e.graine, options: e.options, actions: e.historique }));
+  ecrireSeul({ graine: e.graine, options: e.options, actions: e.historique }, true);
   session = { code: 'LOCAL', jeton: null, joueur: joueurAttendu(e), local: true };
   history.replaceState(null, '', '?local');
   message = null;
@@ -650,7 +691,7 @@ function envoyerLocal(action: Intention): boolean {
     const r = appliquer(e, { ...action, joueur: joueurAttendu(e) } as Action);
     etatLocal = r.etat;
     bilanLocal = compterBilan(bilanLocal, r.evenements);
-    localStorage.setItem(CLE_LOCALE, JSON.stringify({ graine: r.etat.graine, options: r.etat.options, actions: r.etat.historique }));
+    ecrireSeul({ graine: r.etat.graine, options: r.etat.options, actions: r.etat.historique });
     session!.joueur = joueurAttendu(r.etat);
     recevoir(messageLocal(r.etat, r.evenements));
     return true;
@@ -699,15 +740,14 @@ function decrire(ev: Evenement): string | null {
   const signe = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   switch (ev.type) {
     case 'empereurs_places': return `${sujet(ev.joueur, 'place ses', 'placez vos')} Empereurs.`;
-    case 'cartes_regardees': return `${sujet(ev.joueur, 'regarde', 'regardez')} ${ev.nombre} cartes du deck ${NOMS_DECKS[ev.deck]}.`;
-    case 'carte_gardee': return `${sujet(ev.joueur, 'garde', 'gardez')} ${ev.carte.modele === '?' ? 'une carte' : nomModele(ev.carte.modele)} (${NOMS_DECKS[ev.deck]}).`;
+    case 'cartes_regardees': return `Scan : ${sujet(ev.joueur, 'regarde', 'regardez')} ${ev.nombre} cartes du dessus du deck.`;
+    case 'carte_gardee': return `${sujet(ev.joueur, 'pioche', 'piochez')} ${ev.carte.modele === '?' ? 'une carte' : nomModele(ev.carte.modele)}.`;
     case 'debut_tour': return `Tour ${ev.tour} : ${nomJoueur(ev.joueur, false)}`;
     case 'gain': {
       const r = ev.ressource;
-      const quoi = r === 'dollars' ? 'PO' : r === 'reroll' ? `Prière${ev.valeur > 1 ? 's' : ''}` : `faveur${ev.valeur > 1 ? 's' : ''} ${NOMS_DECKS[r]}`;
+      const quoi = r === 'dollars' ? 'PO' : `faveur${ev.valeur > 1 ? 's' : ''} ${NOMS_DECKS[r]}`;
       return `${nomJoueur(ev.joueur)} : +${ev.valeur} ${quoi}${ev.source ? ` (${nom(ev.source)})` : ''}.`;
     }
-    case 'relance': return `${sujet(ev.joueur, 'utilise', 'utilisez')} 1 Prière (${NOMS_DECKS[ev.deck]}) : ${ev.nombre} nouvelles cartes.`;
     case 'phase': return null;
     case 'carte_jouee': return `${sujet(ev.joueur, 'joue', 'jouez')} ${nomModele(ev.carte.modele)}.`;
     case 'quete_revelee': return `Une quête apparaît : « ${nomQuete(ev.quete)} ».`;
@@ -752,12 +792,16 @@ function decrire(ev: Evenement): string | null {
     case 'deplacement': return `${nom(ev.pion)} : ${nomCase(ev.de)} → ${nomCase(ev.vers)}.`;
     case 'attaque': return `${nom(ev.pion)} attaque ${'pion' in ev.cible ? nom(ev.cible.pion) : nom(ev.cible.batiment)}.`;
     case 'degats': {
-      const raison = ev.raison === 'riposte' ? ' (Riposte)' : ev.raison === 'explosion' ? ' (Explosif)' : ev.raison === 'piege' ? ' (piège)' : ev.raison === 'infection' ? ' (case infectée)' : '';
+      const raison = ev.raison === 'riposte' ? ' (Riposte)' : ev.raison === 'explosion' ? ' (Explosif)' : ev.raison === 'piege' ? ' (piège)' : ev.raison === 'infection' ? ' (case infectée)' : ev.raison === 'fatigue' ? ' (fatigue : deck vide)' : '';
       if (ev.annule) return `${nom(ev.victime)} : ${ev.annule === 'Bouclier' ? 'le Bouclier annule' : 'immunisé contre'} les dégâts${raison}.`;
       return `${nom(ev.victime)} subit ${ev.montant} dégât${ev.montant > 1 ? 's' : ''}${raison}${ev.reduit ? ' (Blindé)' : ''}${ev.redirige ? ` à la place de ${nom(ev.redirige)}` : ''}.`;
     }
     case 'elimination': return `${nomModele(ev.modele)} (${nomJoueur(ev.proprietaire, false)}) est éliminé.`;
     case 'defausse': return `${sujet(ev.joueur, 'défausse', 'défaussez')} ${ev.cartes.length} carte(s).`;
+    case 'main_depart': return `${sujet(ev.joueur, 'pioche', 'piochez')} ${ev.cartes.length} cartes : main de départ.`;
+    case 'mulligan': return ev.rendues.length
+      ? `Mulligan : ${sujet(ev.joueur, 'remplace', 'remplacez')} ${ev.rendues.length} carte${ev.rendues.length > 1 ? 's' : ''}.`
+      : `${sujet(ev.joueur, 'garde', 'gardez')} sa main de départ.`;
     case 'fin_tour': return null;
     case 'fin_partie': return ev.resultat.raison;
     case 'bac_a_sable': return `Bac à sable (${nomJoueur(ev.joueur, false)}) : ${texteOrdre(ev.ordre)}`;
@@ -884,16 +928,79 @@ function indications(v: Vue): Indications {
   return vides;
 }
 
-/** La carte peut-elle être jouée maintenant (statistiques connues, coût payable) ? */
-function jouable(e: Etat, moi: IdJoueur, c: Carte, m: Modele): boolean {
-  if (raisonCarteInjouable(m)) return false;
+/** Un effet dont le résultat dépend de ce que la vue ne montre pas (decks, main adverse, hasard) : son essai ne prouve rien. */
+const DEPEND_DU_CACHE = /deck|main|pioch|defauss|aleatoire|hasard|revel/i;
+
+const raisonsCartes = new WeakMap<Etat, Map<string, string | null>>();
+
+/**
+ * Pourquoi cette carte de la main ne peut pas être jouée maintenant (null : elle peut l'être). Au coût s'ajoutent les
+ * autres refus du moteur, pour qu'une carte entourée d'or soit vraiment jouable : aucune case libre pour un pion,
+ * rangée de bâtiments pleine, sort interdit ou sans aucune cible (essayé sur une copie de l'état visible).
+ */
+function raisonCarte(e: Etat, moi: IdJoueur, c: Carte, m: Modele): string | null {
+  let connues = raisonsCartes.get(e);
+  if (!connues) raisonsCartes.set(e, connues = new Map());
   const aX = Object.values(m.coutFaveurs).includes('X');
-  try { return peutPayer(e, moi, coutCarte(e, moi, c, aX ? valeurX : undefined)); } catch { return false; }
+  const cle = `${c.uid}:${aX ? valeurX : ''}`;
+  if (connues.has(cle)) return connues.get(cle)!;
+  const raison = ((): string | null => {
+    const injouable = raisonCarteInjouable(m);
+    if (injouable) return injouable;
+    try { if (!peutPayer(e, moi, coutCarte(e, moi, c, aX ? valeurX : undefined))) return 'Ressources insuffisantes.'; } catch { return 'Ressources insuffisantes.'; }
+    if (m.categorie === 'Pion') return casesDePose(e, moi, m).length ? null : 'Aucune case libre où poser ce pion.';
+    if (m.categorie === 'Bâtiment') return colonnesLibres(e, moi).length ? null : 'Votre rangée de bâtiments est pleine.';
+    try { appliquer(e, { type: 'jouer_carte', joueur: moi, carte: c.uid, ...(aX ? { x: valeurX } : {}) }); }
+    catch (err) {
+      if (!(err instanceof ErreurRegle)) return null;
+      if (/empêche de jouer des sorts/.test(err.message)) return err.message;
+      if (/Aucune cible/.test(err.message) && !DEPEND_DU_CACHE.test(JSON.stringify(m.capacites))) return 'Aucune cible possible pour ce sort en ce moment.';
+    }
+    return null;
+  })();
+  connues.set(cle, raison);
+  return raison;
+}
+
+/** La carte peut-elle être jouée maintenant ? */
+function jouable(e: Etat, moi: IdJoueur, c: Carte, m: Modele): boolean {
+  return !raisonCarte(e, moi, c, m);
 }
 
 /** Coût d'un actif, en clair : « 2 PO + 1 Filitus ». */
 function coutEnClair(cout: { dollars?: number; faveurs?: Partial<Record<Deck, number>> } | undefined): string {
   return [cout?.dollars ? `${cout.dollars} PO` : '', ...Object.entries(cout?.faveurs ?? {}).map(([d, n]) => `${n} ${NOMS_DECKS[d as Deck]}`)].filter(Boolean).join(' + ');
+}
+
+/**
+ * Pourquoi cet actif n'est pas utilisable maintenant (null : il l'est). Aux refus du moteur (déjà utilisé, limite du
+ * tour, coût, condition) s'ajoute l'essai de l'actif sur une copie de l'état visible : un actif sans cible possible
+ * n'est pas proposé. Ce que la vue ne sait pas (cartes des decks, hasard) ne compte pas comme un refus.
+ */
+const raisonsActifs = new WeakMap<Etat, Map<string, string | null>>();
+function raisonActif(e: Etat, uid: string, i: number): string | null {
+  let connues = raisonsActifs.get(e);
+  if (!connues) raisonsActifs.set(e, connues = new Map());
+  const cle = `${uid}:${i}`;
+  if (connues.has(cle)) return connues.get(cle)!;
+  let raison = raisonNePeutPasActiver(e, uid, i);
+  if (!raison) {
+    const o = e.pions.find((x) => x.uid === uid) ?? e.batiments.find((x) => x.uid === uid);
+    const cap = o ? capacitesDe(e, o).filter((c) => c.declencheur === 'actif')[i] : undefined;
+    try { appliquer(e, { type: 'activer', joueur: e.joueurActif, source: uid, capacite: i }); }
+    catch (err) {
+      if (err instanceof ErreurRegle && (!/Aucune cible/.test(err.message) || !DEPEND_DU_CACHE.test(JSON.stringify(cap?.effets ?? [])))) raison = err.message;
+    }
+  }
+  connues.set(cle, raison);
+  return raison;
+}
+
+/** Ce pion ou ce bâtiment a-t-il un actif utilisable maintenant (payable, pas encore utilisé, avec une cible) ? */
+function aUnActifUtilisable(e: Etat, uid: string): boolean {
+  const o = e.pions.find((x) => x.uid === uid) ?? e.batiments.find((x) => x.uid === uid);
+  if (!o || raisonNePeutPasActiver(e, uid)) return false;
+  return capacitesDe(e, o).filter((c) => c.declencheur === 'actif').some((_, i) => !raisonActif(e, uid, i));
 }
 
 /**
@@ -908,11 +1015,39 @@ function etatsActifs(v: Vue, uid: string): EtatActif[] {
   const actifs = capacitesDe(e, o).filter((c) => c.declencheur === 'actif');
   return actifs.map((cap, i) => {
     // Chaque actif a sa propre raison : une carte à deux actifs peut en avoir un seul d'utilisable (condition, utilisations).
-    const raison = bloqueParPioche(v) ? 'Piochez d\'abord.' : raisonNePeutPasActiver(e, uid, i);
-    const cout = coutEnClair(cap.cout);
+    const raison = bloqueParPioche(v) ? 'Piochez d\'abord.' : raisonActif(e, uid, i);
+    const cout = coutEnClair(coutCapacite(cap, o));
     if (!raison) return { etat: 'disponible' as const, action: 'activer', donnees: { uid, index: i }, mention: cout ? `Coût : ${cout}` : undefined };
-    return { etat: /déjà/i.test(raison) ? 'utilise' as const : 'refuse' as const, mention: /déjà utilisé ce tour/i.test(raison) ? 'déjà utilisé ce tour' : raison };
+    const mention = /déjà utilisé ce tour/i.test(raison) ? 'déjà utilisé ce tour' : /^Ressources insuffisantes/.test(raison) && cout ? `Il faut ${cout}.` : raison;
+    return { etat: /déjà/i.test(raison) ? 'utilise' as const : 'refuse' as const, mention };
   });
+}
+
+const ICONE_AMELIORER = '<svg class="icone-ameliorer" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 L20 12 H15.4 V20.5 H8.6 V12 H4Z" fill="currentColor"/></svg>';
+
+/**
+ * Sous la carte lue d'un de ses pions ou bâtiments : un bouton par actif, en clair (« Activer », son coût, ce qu'il
+ * fait), ou la raison pour laquelle il ne peut pas servir. L'icône de l'actif sur la carte reste cliquable.
+ */
+function boutonsActifs(v: Vue, uid: string, m: Modele | undefined): string {
+  const etats = etatsActifs(v, uid);
+  if (!etats.length) return '';
+  const lignes = (m?.effet ?? '').split('\n').filter((l) => /^Actif\s*:/.test(l)).map((l) => l.replace(/^Actif\s*:\s*/, ''));
+  return etats.map((a, i) => {
+    const texte = lignes[i] && etats.length > 1 ? `<span class="quoi">${echapper(lignes[i].charAt(0).toUpperCase() + lignes[i].slice(1))}</span>` : '';
+    if (a.etat === 'disponible') {
+      return `<button class="bouton-carte actif" data-action="activer" data-uid="${uid}" data-index="${i}">${pastille('actif', 'disponible')}<span class="libelle"><strong>Activer</strong><small>${echapper(a.mention ?? 'Sans coût')}</small>${texte}</span></button>`;
+    }
+    return `<div class="bouton-carte actif inactif">${pastille('actif', 'utilise')}<span class="libelle"><strong>${a.etat === 'utilise' ? 'Actif utilisé' : 'Actif indisponible'}</strong><small>${echapper(a.mention ?? '')}</small>${texte}</span></div>`;
+  }).join('');
+}
+
+/** Sous la carte lue d'un de ses bâtiments : le bouton « Améliorer » en clair, avec son coût (ou ce qui manque). */
+function boutonAmelioration(am: OptionsCarte['amelioration'], uid: string, niveau: number, cout: number): string {
+  if (!am) return '';
+  const titre = `Améliorer au niveau ${['I', 'II', 'III'][niveau]}`;
+  if (am.etat === 'disponible') return `<button class="bouton-carte amelioration" data-action="ameliorer" data-uid="${uid}">${ICONE_AMELIORER}<span class="libelle"><strong>${titre}</strong><small>Coût : ${cout} PO</small></span></button>`;
+  return `<div class="bouton-carte amelioration inactif">${ICONE_AMELIORER}<span class="libelle"><strong>${titre}</strong><small>Il faut ${cout} PO.</small></span></div>`;
 }
 
 /** Coordonnées d'affichage : chaque joueur voit son camp en bas. */
@@ -937,6 +1072,7 @@ function rendre(): void {
     if (v.nombreActions > 0 || v.resultat) salonOuvert = false;
     else {
       app.innerHTML = rendreSalon(donneesSalon(v));
+      apresRenduEcran(app);
       return;
     }
   }
@@ -949,9 +1085,9 @@ function rendre(): void {
     <div class="partie${monTour ? ' mon-tour' : ''}${bacPose ? ' pose-bac' : ''}">
       <header class="barre-adverse">${rendreJoueur(v, autre(bas))}${rendreEtat(v)}${rendreOutils(v)}</header>
       ${rendreMainAdverse(v, autre(bas))}
-      <aside class="colonne gauche${journalOuvert ? ' journal-ouvert' : ''}">${rendreDetail(v)}${rendreQuetes(v)}${rendreDernieresActions()}</aside>
+      <aside class="colonne gauche${journalOuvert ? ' journal-ouvert' : ''}">${rendreDetail(v)}${rendreDernieresActions()}</aside>
       <section class="centre"><div class="cadre-table${vuePlateau.z > 1 ? ' zoome' : ''}"><div class="table"${vuePlateau.z > 1 ? ` style="transform:${transformPlateau()}"` : ''}>${rendreTable(v, ind)}</div>${rendreZoomPlateau()}</div></section>
-      <aside class="colonne droite">${rendreBlocRessources(v, autre(bas))}<div class="milieu-droite">${rendrePiles(v)}${rendreCimetieres(v)}</div>${rendreBlocRessources(v, bas)}</aside>
+      <aside class="colonne droite">${rendreBlocRessources(v, autre(bas))}<div class="milieu-droite">${rendreRail(v)}${rendrePiles(v)}${rendreCimetieres(v)}</div>${rendreBlocRessources(v, bas)}</aside>
       <footer class="barre-joueur">${rendreJoueur(v, bas)}${rendreMain(v)}${rendreTour(v)}</footer>
     </div>
     ${rendreBacASable(v)}
@@ -970,7 +1106,7 @@ function contexteEcrans(): ContexteEcrans {
   return {
     version: VERSION,
     partieLocaleEnCours: !!sauvegardeLocale()?.actions.length,
-    pointsSauvegarde: pointsSauvegarde().map((p) => ({ nom: p.nom, date: p.date, actions: p.partie.actions.length })),
+    pointsSauvegarde: pointsSauvegarde().map((p) => ({ id: p.id, nom: p.nom, date: new Date(p.date).toLocaleString('fr-FR'), actions: p.actions })),
     optionsRegles: REGLES_PAR_DEFAUT,
   };
 }
@@ -982,6 +1118,13 @@ function donneesSalon(v: Vue): DonneesSalon {
     code: session!.code, lien: `${location.origin}${location.pathname}?partie=${session!.code}`, moi: session!.joueur,
     sieges: m.sieges, connectes: m.connectes, chronoSecondes: v.options.chronoSecondes ?? null, bacASable: !!v.options.bacASable,
     peutRegler: session!.joueur === 0 && v.nombreActions === 0,
+    pseudos: m.pseudos ?? [null, null],
+    decks: [0, 1].map((j) => {
+      const d = v.options.decksConstruits?.[j];
+      return d ? { nom: d.nom ?? `Deck ${NOMS_DECKS[d.divinite]}`, divinite: d.divinite } : null;
+    }) as DonneesSalon['decks'],
+    monDeck: session!.joueur === null ? null : choixDe(v.options.decksConstruits?.[session!.joueur]),
+    peutChoisirDeck: session!.joueur !== null && v.nombreActions === 0,
   };
 }
 
@@ -990,7 +1133,7 @@ function rendreEtat(v: Vue): string {
   const moi = session!.joueur;
   const tour = v.resultat ? 'Partie terminée' : v.tour ? `Tour ${v.tour}` : 'Mise en place';
   const actif = v.decision?.joueur ?? v.joueurActif;
-  const qui = v.resultat ? '' : session!.local || moi === null ? `Joueur ${actif + 1}` : actif === moi ? 'À vous de jouer' : "Tour de l'adversaire";
+  const qui = v.resultat ? '' : session!.local || moi === null ? `Joueur ${actif + 1}` : actif === moi ? 'À vous de jouer' : pseudoDe(actif) ? `Tour de ${echapper(pseudoDe(actif)!)}` : "Tour de l'adversaire";
   let presence = '';
   if (!session!.local) {
     const adv = moi === null ? null : autre(moi);
@@ -1032,6 +1175,9 @@ function nomCamp(j: IdJoueur): string {
   return session!.joueur === null || session!.local ? `Joueur ${j + 1}` : j === session!.joueur ? 'Vous' : 'Adversaire';
 }
 
+/** Pseudo du compte assis à ce siège en ligne (null : sans compte, ou partie sur cet écran). */
+const pseudoDe = (j: IdJoueur): string | null => (session?.local ? null : message?.pseudos?.[j] ?? null);
+
 function campDe(j: IdJoueur): 'moi' | 'lui' {
   return j === (session!.joueur ?? 0) ? 'moi' : 'lui';
 }
@@ -1039,15 +1185,14 @@ function campDe(j: IdJoueur): 'moi' | 'lui' {
 /** Matière des pions d'un joueur, comme aux échecs : ivoire pour le joueur 1, ébène pour le joueur 2 (charte, section 7). */
 const matiere = (j: IdJoueur): 'ivoire' | 'ebene' => (j === 0 ? 'ivoire' : 'ebene');
 
-/** Les ressources d'un joueur : Pièces d'Or, faveurs des quatre decks, Prières. */
+/** Les ressources d'un joueur : Pièces d'Or et faveurs des quatre divinités. */
 function rendreRessources(v: Vue, j: IdJoueur): string {
   const r = v.joueurs[j];
-  const ressource = (cle: Deck | 'dollars' | 'rerolls', n: number, info: string) =>
+  const ressource = (cle: Deck | 'dollars', n: number, info: string) =>
     `<span class="ressource res-${cle}${n ? '' : ' vide'}" data-res="${cle}" data-info="${info}">${iconeRessource(cle, n)}</span>`;
   return `<span class="ressources">
       ${ressource('dollars', r.dollars, "Pièces d'Or (PO) : +1 au début de chaque tour ; paient les bâtiments et les cartes universelles.")}
-      ${DECKS.map((d) => ressource(d, r.faveurs[d], `Faveurs ${NOMS_DECKS[d]} : paient les cartes de ${NOMS_DECKS[d]} ; +1 à chaque pioche dans ce deck.`)).join('')}
-      ${ressource('rerolls', r.rerolls, 'Prières : à la pioche, 1 Prière renvoie les cartes regardées sous le deck et en tire autant de nouvelles.')}
+      ${DECKS.map((d) => ressource(d, r.faveurs[d], `Faveurs ${NOMS_DECKS[d]} : paient les cartes de ${NOMS_DECKS[d]}${v.construits.divinites[j] === d ? ` ; +${v.options.faveurDiviniteParTour} au début de chaque tour (divinité de ce deck)` : ''}.`)).join('')}
     </span>`;
 }
 
@@ -1065,7 +1210,7 @@ function rendreJoueur(v: Vue, j: IdJoueur): string {
   const actif = !v.resultat && v.joueurActif === j && v.phase !== 'placement';
   const effets = v.modificateurs.filter((m) => 'joueur' in m.cible && m.cible.joueur === j).length;
   return `<section class="portrait ${campDe(j)}${actif ? ' actif' : ''}" data-joueur="${j}">
-    <span class="identite"><i class="matiere ${matiere(j)}" data-info="${nomCamp(j)} : pions à l'intérieur ${j === 0 ? "d'ivoire" : "d'ébène"}."></i><strong>${nomCamp(j)}</strong>${v.premierJoueur === j && v.tour ? '<span class="meta">1er joueur</span>' : ''}</span>
+    <span class="identite"><i class="matiere ${matiere(j)}" data-info="${nomCamp(j)} : pions à l'intérieur ${j === 0 ? "d'ivoire" : "d'ébène"}."></i><strong>${pseudoDe(j) ? `${echapper(pseudoDe(j)!)}${j === session!.joueur ? ' <span class="meta">(vous)</span>' : ''}` : nomCamp(j)}</strong>${v.premierJoueur === j && v.tour ? '<span class="meta">1er joueur</span>' : ''}</span>
     ${rendreRessources(v, j)}
     ${campDe(j) === 'lui' || session!.joueur === null ? `<span class="compte-main" data-info="Cartes en main.">${r.tailleMain} carte${r.tailleMain > 1 ? 's' : ''}</span>` : ''}
     ${effets ? `<span class="puce effets" data-info="${echapper(texteModificateurs(v, { joueur: j }))}">${effets} effet${effets > 1 ? 's' : ''} en cours</span>` : ''}
@@ -1073,18 +1218,23 @@ function rendreJoueur(v: Vue, j: IdJoueur): string {
   </section>`;
 }
 
-/** Les quatre pioches partagées, avec leur nombre de cartes ; celles où l'on peut piocher maintenant s'illuminent. */
+/**
+ * Les decks des deux joueurs, avec leur nombre de cartes : celui de l'adversaire en haut, le vôtre en bas ; le vôtre
+ * s'illumine quand vous pouvez piocher (un clic pioche).
+ */
 function rendrePiles(v: Vue): string {
-  const choix = doitChoisirDeck(v);
-  const possibles = choix ? decksPiochables(v) : [];
-  const enCours = v.pioche?.deck;
-  return `<section class="pioches${choix ? ' pioche-possible' : ''}"><h2 class="titre-colonne">Pioches</h2><div class="piles">
-    ${DECKS.map((d) => {
-      const ok = possibles.includes(d);
-      return `<button class="pile deck-${d}${ok ? ' choisissable' : ''}${enCours === d ? ' en-cours' : ''}${v.tailleDecks[d] ? '' : ' vide'}" data-action="deck" data-deck="${d}" ${ok ? '' : 'disabled'} data-info="${NOMS_DECKS[d]} : ${THEMES[d]}. ${v.tailleDecks[d]} cartes.">
-      ${dosHtml(d, { largeur: '100%' })}<span class="pile-taille">${v.tailleDecks[d]}</span>
-    </button>`;
-    }).join('')}</div></section>`;
+  const bas = session!.joueur ?? 0;
+  const peut = doitPiocher(v);
+  const pile = (j: IdJoueur) => {
+    const d = v.construits.divinites[j];
+    const n = v.construits.piles[j];
+    const nom = v.options.decksConstruits?.[j]?.nom ?? `Deck ${NOMS_DECKS[d]}`;
+    const ok = peut && j === v.joueurActif;
+    const info = `${nom} (${nomCamp(j).toLowerCase()}) : ${n} carte${n > 1 ? 's' : ''}.${n ? '' : ` Deck vide : au début de chaque tour, ${v.options.fatigue} dégât${v.options.fatigue > 1 ? 's' : ''} à chaque Empereur.`}${ok ? ' Cliquez pour piocher.' : ''}`;
+    return `<button class="pile deck-${d}${j === bas ? ' a-moi' : ' a-lui'}${ok ? ' choisissable' : ''}${v.pioche?.joueur === j ? ' en-cours' : ''}${n ? '' : ' vide'}" data-action="piocher" ${ok ? '' : 'disabled'} data-info="${echapper(info)}">
+      ${dosHtml(d, { largeur: '100%' })}<span class="pile-taille">${n}</span></button>`;
+  };
+  return `<section class="pioches${peut ? ' pioche-possible' : ''}"><h2 class="titre-colonne">Decks</h2><div class="piles deux">${pile(autre(bas))}${pile(bas)}</div></section>`;
 }
 
 /** Les deux cimetières, en deux lignes discrètes ; un clic ouvre la liste des cartes. */
@@ -1098,16 +1248,11 @@ function rendreCimetieres(v: Vue): string {
   return `<section class="cimetieres">${ligne(bas)}${ligne(autre(bas))}</section>`;
 }
 
-/** Decks où le joueur actif peut piocher (non vides, sans effet qui l'en empêche). */
-function decksPiochables(v: Vue): Deck[] {
-  return decksAutorises(etatVue(v), v.joueurActif);
-}
-
-/** Doit-on (ou peut-on) piocher maintenant ? */
-function doitChoisirDeck(v: Vue): boolean {
+/** Doit-on (ou peut-on) faire la pioche du tour maintenant ? */
+function doitPiocher(v: Vue): boolean {
   const moi = session!.joueur;
   if (moi === null || v.resultat || v.decision || v.attente || v.controle || v.joueurActif !== moi || v.pioche) return false;
-  return v.phase === 'pioche' || v.phase === 'pioche_depart' || piocheARester(etatVue(v));
+  return v.phase === 'pioche' || piocheARester(etatVue(v));
 }
 
 /** Main adverse : le dos de ses cartes dépasse du bord haut de l'écran, chacune au dos du deck où elle a été piochée. */
@@ -1172,10 +1317,10 @@ function restant(v: Vue): Restant | null {
       const attaque = cibles.pions.length + cibles.batiments.length + cibles.cases.length > 0;
       if (attaque) r.attaquants.add(p.uid);
       if (attaque || deplacementsPossibles(e, p.uid).length) r.pionsActifs.add(p.uid);
-      if (!raisonNePeutPasActiver(e, p.uid)) { r.actifs.add(p.uid); compterActifs(p.uid); }
+      if (aUnActifUtilisable(e, p.uid)) { r.actifs.add(p.uid); compterActifs(p.uid); }
     }
     for (const b of bloque ? [] : e.batiments.filter((x) => x.proprietaire === moi)) {
-      if (!raisonNePeutPasActiver(e, b.uid)) { r.actifs.add(b.uid); compterActifs(b.uid); }
+      if (aUnActifUtilisable(e, b.uid)) { r.actifs.add(b.uid); compterActifs(b.uid); }
       if (enPhase(v, 'jeu') && b.niveau < 3 && v.joueurs[moi].dollars >= v.options.coutAmelioration[(b.niveau + 1) as 2 | 3]) r.ameliorables.add(b.uid);
     }
     if (enPhase(v, 'jeu') && !bloque) r.cartesJouables = v.main.filter((c) => { const m = MODELES.get(c.modele); return m && jouable(e, moi, c, m); }).length;
@@ -1227,7 +1372,7 @@ function rendreTour(v: Vue): string {
       ${jeton('pion', restePions, [...r.actifs].some((u) => e.pions.some((p) => p.uid === u)))}
       ${jeton('batiment', resteBat, [...r.actifs].some((u) => e.batiments.some((b) => b.uid === u)))}`;
   const bouton = bloque
-    ? '<button class="bouton-tour pioche" data-action="ouvrir-pioche">Piocher</button>'
+    ? '<button class="bouton-tour pioche" data-action="piocher">Piocher</button>'
     : `<button class="bouton-tour${r.pionsActifs.size || r.actifs.size || r.cartesJouables ? '' : ' plus-rien'}${finAConfirmer ? ' a-confirmer' : ''}" data-action="passer">${finAConfirmer ? 'Confirmer ?' : libelle}</button>`;
   return `<section class="tour ${camp} a-moi"><div class="indicateurs-tour">${indicateurs}${chronoHtml}</div>${bouton}</section>`;
 }
@@ -1264,14 +1409,19 @@ function rendreRangee(v: Vue, ind: Indications, j: IdJoueur, cote: 'haut' | 'bas
       camp: matiere(j), familles: m ? famillesCadre({ famille: m.deck, coutFaveurs: m.coutFaveurs }) : ['universelles'], niveau: b.niveau, pv: b.pv,
       motsCles: m?.motsCles ?? [], couleurPv: b.pv < b.pvMax ? '#e8b4a8' : undefined,
     }) : '';
-    cellules.push(`<button class="${classes.join(' ')}" data-action="emplacement" data-joueur="${j}" data-colonne="${x}"${b ? ` data-uid="${b.uid}" data-apercu="${b.modele}"` : ''} aria-label="${b ? echapper(nomModele(b.modele)) : `Emplacement ${COLONNES[x]}`}">${jeton}</button>`);
+    const marque = b && r?.ameliorables.has(b.uid) ? `<i class="marque-amelioration" data-info="Amélioration possible : ${v.options.coutAmelioration[(b.niveau + 1) as 2 | 3]} PO. Cliquez le bâtiment, puis « Améliorer ».">${ICONE_AMELIORER}</i>` : '';
+    cellules.push(`<button class="${classes.join(' ')}" data-action="emplacement" data-joueur="${j}" data-colonne="${x}"${b ? ` data-uid="${b.uid}" data-apercu="${b.modele}"` : ''} aria-label="${b ? echapper(nomModele(b.modele)) : `Emplacement ${COLONNES[x]}`}">${jeton}${marque}</button>`);
   }
   return `<div class="rangee-batiments ${cote}">${cellules.join('')}</div>`;
 }
 
 
-const MARQUE_INFECTION = '<svg class="marque-infection" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="6.4" r="3.6"/><circle cx="6.2" cy="12.6" r="3.6"/><circle cx="13.8" cy="12.6" r="3.6"/></g><circle cx="10" cy="10.6" r="1.6" fill="currentColor"/></svg>';
-const MARQUE_PIEGE = '<svg class="marque-piege" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 L12 7.2 L18 5 L14.4 10 L18 15 L12 12.8 L10 18.5 L8 12.8 L2 15 L5.6 10 L2 5 L8 7.2Z" fill="currentColor"/></svg>';
+/** Infobulle d'un effet spécial du plateau : « Case infectée : un pion non Corrompu… » (data/lexique.json). */
+function infoEffet(id: string, repli: string): string {
+  const x = effetSpecial(id);
+  return x ? `${x.nom} : ${x.rappel.charAt(0).toUpperCase()}${x.rappel.slice(1)}.` : `${repli}.`;
+}
+
 
 function rendrePlateau(v: Vue, ind: Indications): string {
   const moi = session!.joueur;
@@ -1284,7 +1434,8 @@ function rendrePlateau(v: Vue, ind: Indications): string {
       if (dansZoneDeploiement(e, 0, y)) classes.push(moi === 1 ? 'zone-lui' : 'zone-moi');
       if (dansZoneDeploiement(e, 1, y)) classes.push(moi === 1 ? 'zone-moi' : 'zone-lui');
       const infectee = v.casesInfectees.some((c) => c.x === x && c.y === y);
-      if (v.casesDetruites.some((c) => c.x === x && c.y === y)) classes.push('detruite');
+      const detruite = v.casesDetruites.some((c) => c.x === x && c.y === y);
+      if (detruite) classes.push('detruite');
       if (infectee) classes.push('infectee');
       if (ind.deplacements.some((c) => c.x === x && c.y === y)) classes.push('deplacement');
       if (ancrePose(ind, x, y)) classes.push('pose');
@@ -1294,12 +1445,43 @@ function rendrePlateau(v: Vue, ind: Indications): string {
       if (v.rails.some((r) => r.y === y && x >= r.x && x < r.x + r.longueur)) classes.push('rail');
       const piege = v.pieges.find((z) => z.x === x && z.y === y);
       if (piege) classes.push('piege');
-      const info = piege ? ` data-info="Piège (${echapper(piege.type)}) de ${echapper(nomJoueur(piege.proprietaire, false))}."` : infectee ? ' data-info="Case infectée : un pion non Corrompu qui y entre perd 1 PV."' : '';
+      const info = piege ? ` data-info="${echapper(infoEffet(`piege-${piege.type}`, `Piège (${piege.type})`))} Posé par ${echapper(nomJoueur(piege.proprietaire, false))}."` : infectee ? ` data-info="${echapper(infoEffet('case-infectee', 'Case infectée'))}"` : detruite ? ` data-info="${echapper(infoEffet('case-detruite', 'Case détruite'))}"` : '';
       morceaux.push(`<button class="${classes.join(' ')}" style="grid-row:${ligne};grid-column:${colonne}" data-action="case" data-x="${x}" data-y="${y}" aria-label="Case ${nomCase({ x, y })}"${info}>${infectee ? MARQUE_INFECTION : ''}${piege ? MARQUE_PIEGE : ''}</button>`);
     }
   }
   for (const p of v.pions) morceaux.push(rendrePion(v, p, ind));
+  provisoires(v).forEach((pr, i) => morceaux.push(rendreProvisoire(v, pr, i + 1)));
   return `<div class="plateau">${morceaux.join('')}</div>`;
+}
+
+/**
+ * Ce que le joueur a déjà choisi et que le plateau ne montre pas encore : son vrai Empereur pendant le placement (les
+ * deux Empereurs partent ensemble), et les pions ou pièges d'un effet qui en pose plusieurs (toutes les cases sont
+ * choisies avant qu'aucun n'arrive : la question suivante les rappelle, `decision.poses`).
+ */
+function provisoires(v: Vue): { case: Case; modele: string }[] {
+  if (v.phase === 'placement' && placementVrai) return [{ case: placementVrai, modele: 'empereur' }];
+  return v.decision?.poses ?? [];
+}
+
+/** Jeton provisoire : le pion tel qu'il arrivera, cerclé de pointillés, avec son rang dans la pose. */
+function rendreProvisoire(v: Vue, pr: { case: Case; modele: string }, rang: number): string {
+  const j: IdJoueur = v.decision?.joueur ?? session!.joueur ?? 0;
+  const m = MODELES.get(pr.modele);
+  const jeton = JETONS.get(pr.modele);
+  const largeur = m?.largeur ?? 1;
+  const debut = versEcran(pr.case.x, pr.case.y), fin = versEcran(pr.case.x + largeur - 1, pr.case.y);
+  const place = `grid-row:${debut.ligne};grid-column:${Math.min(debut.colonne, fin.colonne)} / span ${largeur}`;
+  if (pr.modele === 'piege') return `<span class="provisoire de-piege" style="${place}" aria-label="Piège posé en ${nomCase(pr.case)}">${MARQUE_PIEGE}</span>`;
+  const empereur = pr.modele === 'empereur';
+  const dessin = empereur
+    ? jetonPion({ camp: matiere(j), familles: ['neutre'], atk: v.options.empereur.atk, pv: v.options.empereur.pv, motsCles: [], couronne: true, etoile: 'vrai' })
+    : m ? jetonPion({ camp: matiere(j), familles: famillesCadre({ famille: m.deck, coutFaveurs: m.coutFaveurs }), atk: m.atk, pv: m.pv, motsCles: m.motsCles, cases: largeur })
+      : jeton ? jetonPion({ camp: matiere(j), familles: [FAMILLES_JETONS.get(pr.modele) ?? 'universelles'], atk: jeton.atk, pv: jeton.pv, motsCles: jeton.motsCles }) : '';
+  if (!dessin) return '';
+  const nom = empereur ? 'Vrai Empereur' : m?.nom ?? jeton?.nom ?? '';
+  return `<div class="pion provisoire ${campDe(j)}${empereur ? ' empereur vrai' : ''}${largeur > 1 ? ' large' : ''}" style="${place}" data-info="${echapper(nom)} : déjà placé en ${nomCase(pr.case)}, il arrivera avec les autres.">
+    ${dessin}${empereur ? '<span class="ruban vrai">Vrai</span>' : `<span class="rang-pose">${rang}</span>`}</div>`;
 }
 
 /** Familles de la bordure d'un pion : la divinité de sa carte (partagée pour un hybride), celle de son jeton, or pour un Empereur. */
@@ -1360,7 +1542,8 @@ function consigne(v: Vue): string {
   if (moi === null) return `Phase : ${LIBELLES_PHASES[v.phase]}.`;
   if (v.joueurActif !== moi) {
     const p = v.pioche;
-    return p ? `Il regarde ${p.nombre} cartes du deck ${NOMS_DECKS[p.deck]}.` : v.options.tourLibre ? '' : `Phase : ${LIBELLES_PHASES[v.phase]}.`;
+    if (v.phase === 'pioche_depart') return v.construits.mulligan[v.joueurActif] ? `${echapper(nomJoueur(v.joueurActif))} choisit les cartes de sa main de départ à remplacer.` : '';
+    return p ? `Scan : il regarde ${p.nombre} cartes de son deck.` : v.options.tourLibre ? '' : `Phase : ${LIBELLES_PHASES[v.phase]}.`;
   }
   return '';
 }
@@ -1382,40 +1565,44 @@ function boutonsDecision(d: Decision): string {
 /** Surcouche plein écran : choix à faire avant tout le reste (deck, cartes de la pioche, choix d'un effet), fin de partie. */
 let surcoucheMasquee = false;
 let cleSurcouche = '';
-/** Tour libre sans pioche obligatoire d'abord : le joueur a demandé à piocher (bouton « Piocher »). */
-let piocheDemandee = false;
-
 /** La pioche du tour doit-elle être faite maintenant, avant tout le reste ? */
 function piocheImmediate(v: Vue): boolean {
-  if (!doitChoisirDeck(v)) { piocheDemandee = false; return false; }
-  return v.phase === 'pioche' || v.phase === 'pioche_depart' || piocheAvantTout(etatVue(v)) || piocheDemandee;
+  return doitPiocher(v) && (v.phase === 'pioche' || piocheAvantTout(etatVue(v)));
 }
 
-function titrePioche(v: Vue, moi: IdJoueur): string {
-  return v.phase === 'pioche_depart'
-    ? `Main de départ · pioche ${v.options.cartesDepart - v.piochesDepartRestantes[moi] + 1} / ${v.options.cartesDepart}`
-    : `Tour ${v.tour} · pioche`;
+const titrePioche = (v: Vue): string => `Tour ${v.tour} · pioche`;
+
+/** Cartes de la main de départ que le joueur a marquées pour le mulligan. */
+let aRemplacer = new Set<string>();
+
+/**
+ * Main de départ : les 5 cartes en grand ; un clic marque celles à remplacer (elles retournent dans le deck, qui est
+ * mélangé, et le joueur en pioche autant), une seule fois.
+ */
+function rendreMulligan(v: Vue): string {
+  const n = aRemplacer.size;
+  const cartes = v.main.map((c, i) => avecLoupe(carteDe(c, { action: 'mulligan-carte', largeur: tailleZoomee('13rem', 20, 46), classes: ['a-choisir', 'grande'] }), i, aRemplacer.has(c.uid) ? 'a-remplacer' : ''));
+  const deck = v.options.decksConstruits?.[session!.joueur ?? 0]?.nom;
+  return `<div class="draft draft-mulligan"><span class="sur-titre">Main de départ${deck ? ` · ${echapper(deck)}` : ''}</span><h2>Gardez ou remplacez</h2>
+    <p>Cliquez les cartes à remplacer : elles retournent dans votre deck, qui est mélangé, et vous en piochez autant. Une seule fois.</p>
+    <div class="cartes-draft" style="--n:${v.main.length}">${cartes.join('')}</div>
+    <div class="actions"><button class="bouton principal" data-action="mulligan">${n ? `Remplacer ${n} carte${n > 1 ? 's' : ''}` : 'Garder ma main'}</button>
+      <button class="bouton petit discret" data-action="masquer-surcouche">Voir le plateau</button></div></div>`;
 }
 
-/** Choix du deck, en grand au milieu de l'écran. */
-function choixDuDeck(v: Vue, moi: IdJoueur): string {
-  const possibles = decksPiochables(v);
-  const faveur = faveursDePioche(v) > 0;
-  const n = v.options.cartesRegardees;
-  const rerolls = v.joueurs[moi].rerolls;
-  const decks = DECKS.map((d, i) => {
-    const ok = possibles.includes(d);
-    return `<button class="grand-deck deck-${d}" style="--i:${i}" data-action="deck" data-deck="${d}" ${ok ? '' : 'disabled'}>
+/** Pioche du tour, en grand au milieu de l'écran : le deck du joueur, qu'un clic pioche. */
+function choixPioche(v: Vue, moi: IdJoueur): string {
+  const d = v.construits.divinites[moi];
+  const n = v.construits.piles[moi];
+  const nom = v.options.decksConstruits?.[moi]?.nom ?? `Deck ${NOMS_DECKS[d]}`;
+  const regardees = cartesAPiocher(etatVue(v), moi);
+  return `<div class="draft draft-deck"><span class="sur-titre">${titrePioche(v)}</span><h2>Piochez votre carte</h2>
+    <p>${regardees > 1 ? `Scan : vous regarderez les ${regardees} premières cartes de votre deck et en garderez une ; les autres passeront sous le deck.` : 'La carte du dessus de votre deck va dans votre main.'}</p>
+    <div class="decks-grands un-deck"><button class="grand-deck deck-${d}" data-action="piocher">
       ${dosHtml(d, { largeur: '100%' })}
-      <span class="theme-deck">${THEMES[d]}</span>
-      <span class="taille-deck">${v.tailleDecks[d]} cartes</span>
-      ${faveur && ok ? `<span class="bonus-deck">${iconeRessource(d, `+${v.options.faveurALaPioche}`)}</span>` : ''}
-    </button>`;
-  }).join('');
-  return `<div class="draft choix-deck"><span class="sur-titre">${titrePioche(v, moi)}</span><h2>Piochez dans un deck</h2>
-    <p>Vous regarderez ses ${n} premières cartes et en garderez une${faveur ? ` ; vous gagnerez aussi ${v.options.faveurALaPioche} faveur de ce deck` : ''}.</p>
-    <div class="decks-grands">${decks}</div>
-    <p class="info-relances">${iconeRessource('rerolls', rerolls)} <span>${rerolls} Prière${rerolls > 1 ? 's' : ''} : une fois les cartes révélées, 1 Prière les renvoie sous le deck et en tire ${n} nouvelles.</span></p>
+      <span class="theme-deck">${echapper(nom)}</span>
+      <span class="taille-deck">${n} carte${n > 1 ? 's' : ''}</span>
+    </button></div>
     <div class="actions"><button class="bouton petit discret" data-action="masquer-surcouche">Voir le plateau</button></div></div>`;
 }
 
@@ -1447,27 +1634,21 @@ const RANG_RARETE: Record<string, number> = { Commun: 0, Rare: 1, Épique: 2 };
 const CLASSE_RARETE = ['commun', 'rare', 'epique'];
 
 /**
- * Les cartes de la pioche, à garder, avec le bouton « Prier ». À leur arrivée (demandes de Julian du 12/12/2026), un
- * paquet au dos du deck explose et les cartes en sortent ; une carte rare porte un halo d'argent et un reflet, une
- * épique des rayons d'or. Le paquet ne s'ouvre qu'une fois par pioche : ni au retour de « Voir le plateau », ni
- * après une Prière (voir `recevoir`), où les nouvelles cartes se retournent simplement.
+ * Scan : les cartes regardées, à garder. À leur arrivée (demandes de Julian du 12/12/2026), un paquet au dos du deck
+ * explose et les cartes en sortent ; une carte rare porte un halo d'argent et un reflet, une épique des rayons d'or.
+ * Le paquet ne s'ouvre qu'une fois par pioche : pas au retour de « Voir le plateau ».
  */
-function draftPioche(v: Vue, moi: IdJoueur, cle: string): string {
+function draftPioche(v: Vue, cle: string): string {
   const p = v.pioche!;
-  const rerolls = v.joueurs[moi].rerolls;
-  const faveur = faveursDePioche(v) > 0;
   const rangs = p.cartes!.map((c) => RANG_RARETE[MODELES.get(c.modele)?.rarete ?? ''] ?? 0);
   const neuf = paquetOuvert !== cle && reglages().vitesseAnimations > 0;
   paquetOuvert = cle;
   const dos = dosHtml(p.deck, { largeur: '100%' });
   const paquet = neuf ? `<div class="paquet deck-${p.deck} tirage-${CLASSE_RARETE[Math.max(...rangs)]}" data-cle="${cle}" aria-hidden="true"><i class="eclat-paquet"></i><i class="onde-paquet"></i><span class="corps">${dos}</span>${ECLATS_PAQUET.map((style) => `<span class="fragment" style="${style}">${dos}</span>`).join('')}${ETINCELLES_PAQUET.map((style) => `<i class="etincelle" style="${style}"></i>`).join('')}</div>` : '';
-  return `<div class="draft draft-pioche${neuf ? '' : ' deja-vu'}"><span class="sur-titre">${titrePioche(v, moi)} · deck ${NOMS_DECKS[p.deck]}</span><h2>Gardez une carte</h2>
-    <p>Les autres retournent sous le deck.${faveur ? ` Vous gagnez ${v.options.faveurALaPioche} faveur ${NOMS_DECKS[p.deck]}.` : ''}</p>
+  return `<div class="draft draft-pioche${neuf ? '' : ' deja-vu'}"><span class="sur-titre">${titrePioche(v)} · Scan</span><h2>Gardez une carte</h2>
+    <p>Les autres passent sous votre deck.</p>
     <div class="scene-pioche">${paquet}<div class="cartes-draft" style="--n:${p.cartes!.length}">${p.cartes!.map((c, i) => avecLoupe(carteDe(c, { action: 'garder', donnees: { index: i }, largeur: tailleZoomee('15rem', 22, 52), classes: ['a-choisir', 'grande'] }), i, rangs[i] ? `tirage-${CLASSE_RARETE[rangs[i]!]}` : '')).join('')}</div></div>
-    <div class="actions">
-      <button class="bouton relance" data-action="relancer" ${rerolls ? '' : 'disabled'} data-info="Prier (1 Prière) : les ${p.nombre} cartes retournent sous le deck et ${p.nombre} nouvelles sont tirées.">${iconeRessource('rerolls', rerolls)} Prier</button>
-      <button class="bouton petit discret" data-action="masquer-surcouche">Voir le plateau</button>
-    </div></div>`;
+    <div class="actions"><button class="bouton petit discret" data-action="masquer-surcouche">Voir le plateau</button></div></div>`;
 }
 
 /** Fin de partie : issue, phrase, trois chiffres. */
@@ -1517,12 +1698,15 @@ function rendreSurcouche(v: Vue): string {
     contenu = `<div class="draft choix-simple"><span class="sur-titre">Tour ${v.tour} · début du tour</span><h2>Production</h2><p>Choisissez les faveurs produites par chaque bâtiment.</p>
       ${v.productionEnAttente.map((p) => `<div class="production-ligne"><strong>${echapper(nomModele((v.batiments.find((b) => b.uid === p.batiment) ?? v.pions.find((q) => q.uid === p.batiment))?.modele ?? ''))}</strong> : ${p.valeur} faveur${p.valeur > 1 ? 's' : ''}
         <div class="actions grands-choix">${p.decks.map((k) => `<button class="bouton bouton-faveur deck-${k}" data-action="production" data-batiment="${p.batiment}" data-deck="${k}">${iconeRessource(k, p.valeur)} ${NOMS_DECKS[k]}</button>`).join('')}</div></div>`).join('')}</div>`;
+  } else if (moi !== null && !d && v.phase === 'pioche_depart' && v.construits.mulligan[moi] && v.joueurActif === moi) {
+    cle = `mulligan:${moi}`;
+    contenu = rendreMulligan(v);
   } else if (moi !== null && !d && v.pioche?.cartes && v.pioche.joueur === moi) {
     cle = `pioche:${v.nombreActions}`;
-    contenu = draftPioche(v, moi, cle);
+    contenu = draftPioche(v, cle);
   } else if (moi !== null && !d && piocheImmediate(v)) {
     cle = `deck:${v.nombreActions}`;
-    contenu = choixDuDeck(v, moi);
+    contenu = choixPioche(v, moi);
   }
   if (cle !== cleSurcouche) { cleSurcouche = cle; surcoucheMasquee = false; }
   if (!contenu || surcoucheMasquee) return '';
@@ -1558,8 +1742,8 @@ function rendreBandeau(v: Vue): string {
   }
   if (v.phase === 'placement') {
     return bandeau('Placez vos Empereurs', placementVrai
-      ? `Vrai Empereur en ${nomCase(placementVrai)}. Cliquez maintenant la case du <strong>Faux-Empereur</strong>.`
-      : 'Cliquez une case de votre zone de déploiement pour votre <strong>vrai Empereur</strong>, puis une autre pour le <strong>Faux-Empereur</strong>. Seul vous saurez lequel est le vrai.',
+      ? `<b class="etape-bandeau">2 / 2</b> Vrai Empereur en ${nomCase(placementVrai)}. Cliquez une autre case dorée pour le <strong>Faux-Empereur</strong>, son leurre.`
+      : '<b class="etape-bandeau">1 / 2</b> Cliquez une case dorée de votre zone de déploiement pour votre <strong>vrai Empereur</strong>.',
     placementVrai ? '<button class="bouton petit" data-action="annuler-placement">Changer</button>' : '');
   }
   if (v.phase === 'defausse') {
@@ -1580,6 +1764,29 @@ function carteDe(c: Carte, o: OptionsCarte = {}): string {
   return carteHtml(ficheModele(m), { ...o, donnees: { uid: c.uid, ...(o.donnees ?? {}) }, classes: [...(o.classes ?? []), ...(m.implemente ? [] : ['non-implemente'])] });
 }
 
+const FLECHE_CONSIGNE = '<svg class="fleche-consigne" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 H17 M12 6 L18.5 12 L12 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/**
+ * Placement des Empereurs, à la place de la carte lue : les deux étapes, celle en cours mise en avant, le jeton de
+ * chacun dessiné comme il sera sur le plateau (étoile et « Vrai », masque et « Leurre »).
+ */
+function rendreConsignePlacement(v: Vue, moi: IdJoueur): string {
+  const stats = { camp: matiere(moi), familles: ['neutre'] as Famille[], atk: v.options.empereur.atk, pv: v.options.empereur.pv, motsCles: [], couronne: true };
+  const etape = (n: number, etoile: 'vrai' | 'leurre', titre: string, texte: string, etat: 'faite' | 'courante' | 'a-venir') => `<li class="etape ${etat}">
+    <span class="jeton-etape pion">${jetonPion({ ...stats, etoile })}</span>
+    <span class="texte-etape"><strong>${n} · ${titre}</strong><small>${texte}</small></span></li>`;
+  const vrai = placementVrai;
+  return `<section class="fente-carte pleine en-choix"><div class="consigne-placement">
+    <span class="sur-titre">Avant de commencer</span><h2>Placez vos Empereurs</h2>
+    <ol class="etapes">
+      ${etape(1, 'vrai', 'Vrai Empereur', vrai ? `Placé en ${nomCase(vrai)}.` : `${FLECHE_CONSIGNE} Cliquez une case dorée de votre zone de déploiement.`, vrai ? 'faite' : 'courante')}
+      ${etape(2, 'leurre', 'Faux-Empereur', vrai ? `${FLECHE_CONSIGNE} Cliquez une autre case dorée : ce leurre ressemble en tout au vrai.` : 'Un leurre, à placer ensuite.', vrai ? 'courante' : 'a-venir')}
+    </ol>
+    <p class="meta">Seul vous savez lequel est le vrai. Votre adversaire gagne s'il l'élimine.</p>
+    ${vrai ? '<div class="actions"><button class="bouton petit" data-action="annuler-placement">Changer la case du vrai Empereur</button></div>' : ''}
+  </div></section>`;
+}
+
 /**
  * Colonne de gauche : la carte du pion ou du bâtiment sélectionné, en grand. C'est là qu'on clique un actif
  * (« Activer » au survol) ou le niveau suivant d'un bâtiment (« Améliorer »). Au survol d'un autre pion, sa carte
@@ -1590,6 +1797,22 @@ function rendreDetail(v: Vue): string {
   const moi = session!.joueur;
   const monTour = moi !== null && v.joueurActif === moi && !v.resultat && !v.decision && !v.attente;
   let carte = '', sous = '';
+  const d = v.decision;
+  if (moi !== null && !v.resultat && !d && v.joueurActif === moi && v.phase === 'placement') return rendreConsignePlacement(v, moi);
+  if (moi !== null && !v.resultat && d && decisionSurPlateau(d) && !decisionEnCartes(d) && !surcoucheMasquee) {
+    // Un choix à faire sur le plateau : la carte qui le demande se lit ici, avec la consigne, tant qu'il n'est pas fait.
+    const m = MODELES.get(d.modele);
+    const autres = d.options.map((o, i) => ({ o, i })).filter(({ o }) => !('pion' in o || 'batiment' in o || 'case' in o || 'carte' in o))
+      .map(({ o, i }) => `<button class="bouton petit" data-action="choisir" data-index="${i}">${echapper(texteOption(o))}</button>`);
+    if (d.facultatif) autres.push('<button class="bouton petit" data-action="choisir" data-index="-1">Refuser</button>');
+    const places = d.poses?.length ? `<p class="meta">Déjà placé${d.poses.length > 1 ? 's' : ''} : ${d.poses.map((z) => nomCase(z.case)).join(', ')}.</p>` : '';
+    if (m) carte = carteHtml(ficheModele(m), { largeur: '100%', classes: ['lue'] });
+    sous = `<div class="consigne-choix"><span class="sur-titre">Choix à faire${m ? '' : ` · ${echapper(nomModele(d.modele))}`}</span>
+      <p class="quoi">${echapper(d.consigne)}</p><p class="comment">${FLECHE_CONSIGNE} Cliquez sur le plateau un des éléments entourés d'or.</p>${places}
+      ${autres.length ? `<div class="actions">${autres.join('')}</div>` : ''}</div>`;
+    return `<section class="fente-carte pleine en-choix">
+      <div class="fente">${carte || '<div class="fente-vide"><span>Choix à faire</span></div>'}<div class="fente-apercu"></div></div><div class="sous-carte">${sous}</div></section>`;
+  }
   if (selection?.type === 'pion') {
     const p = pionVue(v, selection.uid);
     if (p) {
@@ -1601,7 +1824,7 @@ function rendreDetail(v: Vue): string {
         raison = (reel && raisonNePeutPasBouger(e, reel)) || '';
       }
       sous = `<p class="origine"><strong>${nomCamp(p.proprietaire)}</strong> · case ${nomCase(p)}${p.empereur ? ` · ${p.empereur === 'inconnu' ? 'vrai ou faux ?' : p.empereur === 'vrai' ? 'vrai Empereur' : 'Faux-Empereur'}` : ''}</p>
-        ${raison ? `<p class="meta">${echapper(raison)}</p>` : ''}${rendreModificateurs(v, { pion: p.uid })}
+        ${boutonsActifs(v, p.uid, m)}${raison ? `<p class="meta">${echapper(raison)}</p>` : ''}${rendreModificateurs(v, { pion: p.uid })}
         ${p.passager ? `<p>Abrite : <button class="bouton petit" data-action="pion" data-uid="${p.passager.uid}">${echapper(p.passager.nom)}</button></p>` : ''}
         ${outilsBac(v, p.uid, p.pv, !!p.empereur)}`;
     }
@@ -1610,15 +1833,15 @@ function rendreDetail(v: Vue): string {
     const m = b && MODELES.get(b.modele);
     if (b && m) {
       let amelioration: OptionsCarte['amelioration'];
+      const cout = b.niveau < 3 ? v.options.coutAmelioration[(b.niveau + 1) as 2 | 3] : 0;
       if (monTour && b.proprietaire === moi && enPhase(v, 'jeu') && b.niveau < 3 && !bloqueParPioche(v) && !v.controle) {
-        const cout = v.options.coutAmelioration[(b.niveau + 1) as 2 | 3];
         amelioration = v.joueurs[moi!].dollars >= cout ? { etat: 'disponible', action: 'ameliorer', donnees: { uid: b.uid } }
           : { etat: 'refuse', mention: `Amélioration : il faut ${cout} PO.` };
       }
       const fiche = { ...ficheModele(m, v.options.coutAmelioration), pv: b.pv, pvMax: b.pvMax, niveau: b.niveau };
       carte = carteHtml(fiche, { largeur: '100%', classes: ['lue'], actifs: etatsActifs(v, b.uid), amelioration });
       sous = `<p class="origine"><strong>${nomCamp(b.proprietaire)}</strong> · niveau ${b.niveau} · colonne ${COLONNES[b.colonne]}</p>
-        ${rendreModificateurs(v, { batiment: b.uid })}${outilsBac(v, b.uid, b.pv, false, b.niveau)}`;
+        ${boutonsActifs(v, b.uid, m)}${boutonAmelioration(amelioration, b.uid, b.niveau, cout)}${rendreModificateurs(v, { batiment: b.uid })}${outilsBac(v, b.uid, b.pv, false, b.niveau)}`;
     }
   } else if (selection?.type === 'carte' && monTour && enPhase(v, 'jeu')) {
     const c = v.main.find((x) => x.uid === selection!.uid);
@@ -1626,9 +1849,9 @@ function rendreDetail(v: Vue): string {
     if (c && m) {
       const injouable = raisonCarteInjouable(m);
       const aX = Object.values(m.coutFaveurs).includes('X');
-      const payable = jouable(e, moi!, c, m);
-      const texte = injouable ?? (!payable ? 'Ressources insuffisantes.'
-        : m.categorie === 'Pion' ? 'Glissez-la, ou cliquez une case en surbrillance, pour poser ce pion.'
+      const refus = raisonCarte(e, moi!, c, m);
+      const payable = !refus;
+      const texte = refus ?? (m.categorie === 'Pion' ? 'Glissez-la, ou cliquez une case en surbrillance, pour poser ce pion.'
           : m.categorie === 'Bâtiment' ? 'Glissez-la, ou cliquez une niche libre de votre rangée de bâtiments.' : 'Glissez-la sur le plateau, ou cliquez « Jouer ce sort ».');
       carte = carteDe(c, { largeur: '100%', classes: ['lue'] });
       sous = `${aX ? `<p>Valeur de X : <input class="champ x" type="number" min="0" value="${valeurX}" data-action="x"></p>` : ''}
@@ -1671,15 +1894,47 @@ function rendreQuetes(v: Vue): string {
   const quetes = quetesVues(v);
   if (!quetes.length) return '';
   const bas: IdJoueur = session!.joueur ?? 0;
+  const haut = autre(bas);
   const commune = v.options.quetes === 'commune';
-  return `<section class="quetes">${quetes.map((q) => {
+  return quetes.map((q) => {
     const m = QUETES.get(q.id)!;
     const jouees = jouePourQuete(v, q, bas);
     const faites = m.cartes.filter((c) => jouees.includes(c.modele)).length;
+    const total = m.cartes.length;
     const finie = commune ? q.terminee.some(Boolean) : q.terminee[bas];
-    const info = `Quête « ${m.nom} » : ${finie ? 'accomplie' : `${faites} carte${faites > 1 ? 's' : ''} sur ${m.cartes.length}`}. Cliquez pour voir les cartes à jouer et la récompense.`;
-    return `<button class="quete${finie ? ' finie' : ''}" data-action="quetes" data-quete="${q.id}" data-info="${echapper(info)}">${iconeQuete()}<span class="nom-quete">${echapper(m.nom)}</span><span class="avance-quete">${finie ? 'Accomplie' : `${faites} / ${m.cartes.length}`}</span></button>`;
-  }).join('')}</section>`;
+    const adverses = m.cartes.filter((c) => q.jouees[haut].includes(c.modele)).length;
+    const tour = 2 * Math.PI * 19;
+    const lignes = m.cartes.map((c) => {
+      const carte = MODELES.get(c.modele);
+      if (!carte) return '';
+      const deck = carte.deck === 'universelles' ? 'universelle' : NOMS_DECKS[carte.deck];
+      const faite = jouees.includes(c.modele);
+      const parLui = !commune && q.jouees[haut].includes(c.modele);
+      return `<li class="${faite ? 'faite' : ''}">${iconeRessource(carte.deck === 'universelles' ? 'dollars' : carte.deck)}<span class="nom">${echapper(carte.nom)}</span><small>${deck}</small>
+        <span class="etat">${faite ? '✓' : ''}${parLui ? '<i data-info="Jouée par votre adversaire.">adv.</i>' : ''}</span></li>`;
+    }).join('');
+    const recompenses = m.recompenses.map((id) => echapper(nomModele(id))).join(', ');
+    return `<div class="quete-rail${finie ? ' finie' : ''}" data-quete="${q.id}" data-avance="${faites}">
+      <button class="pastille-quete" data-action="quetes" aria-label="Quête ${echapper(m.nom)} : ${finie ? 'accomplie' : `${faites} sur ${total}`}">
+        <svg class="anneau-quete" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="fond"/><circle cx="22" cy="22" r="19" class="avance" stroke-dasharray="${(tour * faites / Math.max(1, total)).toFixed(2)} ${tour.toFixed(2)}" transform="rotate(-90 22 22)"/></svg>
+        ${iconeQuete()}<span class="compte-quete">${finie ? '✓' : `${faites}/${total}`}</span>
+      </button>
+      <div class="bulle-quete">
+        <span class="sur-titre">Quête${finie ? ' accomplie' : ''}</span><h3>${echapper(m.nom)}</h3>
+        <p class="avance-bulle">${commune ? `${faites} carte${faites > 1 ? 's' : ''} jouée${faites > 1 ? 's' : ''} sur ${total}` : `Vous : <b>${faites} / ${total}</b> · Adversaire : <b>${adverses} / ${total}</b>`}</p>
+        <ul class="cartes-bulle">${lignes}</ul>
+        <p class="recompense-bulle"><span>Récompense</span> ${recompenses}</p>
+        <p class="meta">${finie ? 'Accomplie : la carte Récompense a été donnée. Cliquez pour lire les cartes.' : 'Jouez ces cartes depuis votre main. Cliquez pour les lire.'}</p>
+      </div></div>`;
+  }).join('');
+}
+
+/**
+ * Rail entre le plateau et les pioches : en haut les quêtes apparues (une pastille par quête, qui s'agrandit au survol
+ * et déplie la quête : cartes à jouer, deck où les trouver, récompense), en bas le zoom du plateau.
+ */
+function rendreRail(v: Vue): string {
+  return `<div class="rail"><div class="rail-quetes">${rendreQuetes(v)}</div><div class="rail-zoom">${rendreRailZoom()}</div></div>`;
 }
 
 /** Panneau « Quêtes » : pour chaque quête apparue, les cartes à jouer (et qui les a jouées), puis la récompense. */
@@ -1772,7 +2027,6 @@ function rendreBacASable(v: Vue): string {
       <button class="bouton petit" data-action="bac-ressource" data-ressource="dollars" aria-label="Pièces d'Or">${iconeRessource('dollars')}</button>
       ${DECKS.map((d) => `<button class="bouton petit" data-action="bac-ressource" data-ressource="${d}" aria-label="${NOMS_DECKS[d]}">${iconeRessource(d)}</button>`).join('')}
       <button class="bouton petit" data-action="bac-ressource" data-ressource="toutes">Toutes</button>
-      <button class="bouton petit" data-action="bac-ressource" data-ressource="rerolls" aria-label="Prières">${iconeRessource('rerolls')}</button>
     </div>
     <p class="meta">Sélectionnez un pion ou un bâtiment pour le retirer ou changer ses PV (sous sa carte, à gauche).</p></aside>`;
 }
@@ -1960,9 +2214,11 @@ let finAConfirmer = false;
 function quitterPartie(): void {
   source?.close(); source = null;
   session = null; message = null; etatLocal = null; journal.length = 0;
-  salonOuvert = false; panneau = null; selection = null; bacPose = false;
+  salonOuvert = false; salonAuRetour = false; panneau = null; selection = null; bacPose = false;
   history.replaceState(null, '', location.pathname);
   allerA('menu');
+  envoyerSeul();
+  actualiserParties();
   rendre();
 }
 
@@ -1980,7 +2236,6 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'creer': {
       try {
         const r = await requete<{ code: string; jeton: string; joueur: IdJoueur }>('/api/parties', {});
-        memoriser(r);
         salonOuvert = true;
         connecter(r);
       } catch (err) { notifier((err as Error).message); }
@@ -1994,7 +2249,6 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
       if (!session?.jeton) return;
       try {
         const r = await requete<{ code: string; jeton: string; joueur: IdJoueur }>(`/api/parties/${session.code}/revanche`, { jeton: session.jeton });
-        memoriser(r);
         journal.length = 0;
         connecter(r);
       } catch (err) { notifier((err as Error).message); }
@@ -2003,9 +2257,19 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'copier':
       await navigator.clipboard?.writeText(d.lien ?? '').then(() => notifier('Lien copié.'), () => notifier(d.lien ?? ''));
       return;
-    case 'local':
+    case 'local': {
       if (sauvegardeLocale()?.actions.length && !confirm('Remplacer la partie en cours sur cet écran ?')) return;
-      return demarrerLocal({ graine: Math.floor(Math.random() * 2 ** 32), options: { bacASable: true }, actions: [] });
+      const [a, b] = decksSeul();
+      const options: Partial<OptionsRegles> = { bacASable: true, decksConstruits: [deckComplet(a), deckComplet(b)] };
+      return demarrerLocal({ graine: Math.floor(Math.random() * 2 ** 32), options, actions: [] });
+    }
+    case 'choisir-deck': {
+      // Salon : le deck choisi est envoyé au serveur, qui recrée la partie (les choix de « Jouer seul » sont traités par les écrans).
+      if (!session?.jeton || d.cle !== 'salon') return;
+      try { await requete(`/api/parties/${session.code}/deck`, { jeton: session.jeton, deck: deckPourChoix(d.deck ?? '') }); } catch (err) { notifier((err as Error).message); }
+      return;
+    }
+    case 'reprendre-partie': if (d.code) await ouvrir(d.code); return;
     case 'reprendre-local': {
       const s = sauvegardeLocale();
       if (s) demarrerLocal(s);
@@ -2016,7 +2280,7 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'quitter-local': return quitterPartie();
     case 'menu-principal':
     case 'nouvelle':
-      if (session?.local && message?.vue.resultat) localStorage.removeItem(CLE_LOCALE);
+      if (session?.local && message?.vue.resultat) ecrireSeul(null, true);
       return quitterPartie();
     case 'panneau': panneau = d.panneau === 'options' ? { genre: 'options' } : { genre: 'regles' }; rendre(); return;
     case 'quetes': panneau = { genre: 'quetes' }; rendre(); return;
@@ -2031,9 +2295,17 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'pion': return cliquerPion(d.uid!);
     case 'emplacement': return cliquerEmplacement(Number(d.joueur) as IdJoueur, Number(d.colonne));
     case 'annuler-placement': placementVrai = null; rendre(); return;
-    case 'deck': return void envoyer({ type: 'choisir_deck', deck: d.deck as Deck });
+    case 'piocher': return void envoyer({ type: 'piocher' });
     case 'garder': return void envoyer({ type: 'garder_carte', index: Number(d.index) });
-    case 'relancer': return void envoyer({ type: 'relancer' });
+    case 'mulligan-carte':
+      if (d.uid) { if (aRemplacer.has(d.uid)) aRemplacer.delete(d.uid); else aRemplacer.add(d.uid); }
+      rendre();
+      return;
+    case 'mulligan': {
+      const cartes = [...aRemplacer];
+      aRemplacer = new Set();
+      return void envoyer({ type: 'mulligan', cartes });
+    }
     case 'production': return void envoyer({ type: 'choisir_production', batiment: d.batiment!, deck: d.deck as Deck });
     case 'passer': {
       const v = message?.vue;
@@ -2061,7 +2333,13 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
       return;
     }
     case 'zoom': return zoomer(Number(d.pas));
-    case 'zoom-plateau-fin': vuePlateau = { z: 1, fx: 0, fy: 0 }; return appliquerVuePlateau();
+    case 'zoom-plateau-fin': vuePlateau = { z: 1, fx: 0, fy: 0 }; return appliquerVuePlateau(true);
+    case 'zoom-plateau': {
+      // Boutons + et − du rail : le plateau grossit autour de son centre visible.
+      const cadre = app.querySelector<HTMLElement>('.cadre-table')?.getBoundingClientRect();
+      if (cadre) zoomerPlateau(Number(d.pas) > 0 ? 1.4 : 1 / 1.4, cadre.left + cadre.width / 2, cadre.top + cadre.height / 2);
+      return;
+    }
     case 'marquer':
       if (aDefausser.has(d.uid!)) aDefausser.delete(d.uid!);
       else {
@@ -2088,7 +2366,6 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'basculer-journal': ev.preventDefault(); journalOuvert = !journalOuvert; rendre(); return;
     case 'masquer-surcouche': surcoucheMasquee = true; rendre(); return;
     case 'montrer-surcouche': surcoucheMasquee = false; rendre(); return;
-    case 'ouvrir-pioche': surcoucheMasquee = false; piocheDemandee = true; rendre(); return;
     case 'basculer-bac': ev.preventDefault(); bacOuvert = !bacOuvert; rendre(); return;
     case 'bac-poser': bacPose = !bacPose; selection = null; rendre(); return;
     case 'bac-main': return ordreBac({ op: 'main', modele: bac.modele, pour: bac.pour });
@@ -2096,7 +2373,6 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
       const n = bac.quantite;
       const r = d.ressource!;
       if (r === 'dollars') return ordreBac({ op: 'ressources', pour: bac.pour, dollars: n });
-      if (r === 'rerolls') return ordreBac({ op: 'ressources', pour: bac.pour, rerolls: n });
       const faveurs = Object.fromEntries((r === 'toutes' ? DECKS : [r as Deck]).map((k) => [k, n]));
       return ordreBac({ op: 'ressources', pour: bac.pour, faveurs });
     }
@@ -2110,16 +2386,20 @@ async function traiterClic(ev: MouseEvent): Promise<void> {
     case 'sauver-point': return sauverPoint();
     case 'exporter': return exporter();
     case 'charger-point': {
-      const p = pointsSauvegarde()[Number(d.index)];
-      if (p) demarrerLocal(p.partie);
+      try {
+        const r = await lire<{ donnees: SauvegardeLocale }>(`/api/seul/points/${Number(d.id)}`);
+        if (etatLocal?.historique.length && !confirm('Remplacer la partie en cours sur cet écran ?')) return;
+        demarrerLocal(r.donnees);
+      } catch (err) { notifier((err as Error).message); }
       return;
     }
     case 'supprimer-point': {
-      const liste = pointsSauvegarde();
-      if (!confirm(`Supprimer le point de sauvegarde « ${liste[Number(d.index)]?.nom} » ?`)) return;
-      liste.splice(Number(d.index), 1);
-      localStorage.setItem(CLE_POINTS, JSON.stringify(liste));
-      rendre();
+      if (!confirm(`Supprimer le point de sauvegarde « ${d.nom ?? ''} » ?`)) return;
+      try {
+        await requete(`/api/seul/points/${Number(d.id)}/supprimer`);
+        retenirSeul({ ...seulDuCompte(), points: seulDuCompte().points.filter((p) => p.id !== Number(d.id)) });
+        rendre();
+      } catch (err) { notifier((err as Error).message); }
       return;
     }
   }
@@ -2146,6 +2426,7 @@ app.addEventListener('input', (ev) => {
 });
 
 app.addEventListener('keydown', (ev) => { saisieEcran(ev, rendre); });
+
 
 // ---------------------------------------------------------------- survol, aperçu et glisser-déposer
 
@@ -2289,9 +2570,8 @@ function actionsLoupe(el: HTMLElement): string {
       const m = c && MODELES.get(c.modele);
       const e = enPhase(v, 'jeu') && v.joueurActif === moi && !v.decision && !v.attente && !bloqueParPioche(v) ? etatVue(v) : null;
       if (c && m && e) {
-        const injouable = raisonCarteInjouable(m);
-        if (injouable) boutons.push(`<p class="meta">${echapper(injouable)}</p>`);
-        else if (!jouable(e, moi, c, m)) boutons.push('<p class="meta">Ressources insuffisantes.</p>');
+        const refus = raisonCarte(e, moi, c, m);
+        if (refus) boutons.push(`<p class="meta refus-carte">${echapper(refus)}</p>`);
         else if (m.categorie === 'Sort' && !Object.values(m.coutFaveurs).includes('X')) boutons.push(`<button class="bouton principal" data-action="jouer-carte" data-uid="${c.uid}">Jouer ce sort</button>`);
         else {
           const libelle = m.categorie === 'Pion' ? 'Poser ce pion : choisir une case' : m.categorie === 'Bâtiment' ? 'Poser ce bâtiment : choisir un emplacement' : 'Choisir X, puis jouer ce sort';
@@ -2302,8 +2582,17 @@ function actionsLoupe(el: HTMLElement): string {
       boutons.push(`<button class="bouton principal" data-action="${a}" data-index="${carte.dataset.index}">${a === 'garder' ? 'Garder cette carte' : 'Choisir cette carte'}</button>`);
     }
   }
+  // Éditeur de deck : ajouter cette carte au deck, ou l'en retirer.
+  const deck = actionsLoupeDeck(el.closest<HTMLElement>('[data-modele]')?.dataset.modele ?? el.closest<HTMLElement>('[data-apercu]')?.dataset.apercu);
+  if (deck) boutons.push(deck);
   boutons.push('<button class="bouton" data-action="fermer-loupe">Fermer</button>');
   return boutons.join('');
+}
+
+/** Le dos à montrer derrière la carte en grand : celui de sa divinité (la première, pour une carte hybride). */
+function dosDeLaCarte(html: string): string {
+  const f = /class="carte-jeu deck-([a-z_]+)/.exec(html)?.[1] ?? 'universelles';
+  return dosHtml((DECKS.includes(f as Deck) || f === 'universelles' ? f : 'universelles') as Famille, { classes: ['loupe-dos'] });
 }
 
 function ouvrirLoupe(el: HTMLElement): void {
@@ -2313,15 +2602,82 @@ function ouvrirLoupe(el: HTMLElement): void {
   cacherInfobulle();
   const actions = actionsLoupe(el);
   loupe.dataset.agit = actions.includes('bouton principal') ? 'oui' : '';
+  // La carte est posée dans une scène en 3D (demande de Julian du 13/12/2026) : elle s'incline vers le pointeur, et
+  // on la fait tourner en la tirant, jusqu'à voir son dos ; lâchée, elle revient de face.
   loupe.innerHTML = `<div class="loupe-fond" data-action="fermer-loupe"></div>
-    <div class="loupe-contenu">${html}<div class="actions">${actions}</div>
-      <p class="aide-loupe">Molette ou touches + et − : taille des cartes · Échap : fermer · survolez un mot-clé pour son effet</p></div>
+    <div class="loupe-contenu"><div class="loupe-scene"><div class="loupe-pivot">${html}${dosDeLaCarte(html)}<span class="loupe-reflet" aria-hidden="true"></span></div></div><div class="actions">${actions}</div>
+      <p class="aide-loupe">Tirez la carte pour la faire tourner · molette ou touches + et − : taille des cartes · Échap : fermer</p></div>
     <button class="loupe-fermer" data-action="fermer-loupe" aria-label="Fermer">✕</button>`;
   loupe.hidden = false;
   ajusterTextes(loupe);
   loupe.getBoundingClientRect();
   loupe.classList.add('ouverte');
+  tourner = { rx: 0, ry: 0, tire: null };
 }
+
+// ---------------------------------------------------------------- loupe en 3D
+
+/** Rotation de la carte en grand : inclinaison (degrés) et tirage en cours (pointeur, rotation au départ). */
+let tourner: { rx: number; ry: number; tire: { id: number; x: number; y: number; rx: number; ry: number; bouge: boolean } | null } = { rx: 0, ry: 0, tire: null };
+const mouvementReduit = () => reglages().vitesseAnimations === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function poserRotation(rx: number, ry: number, ressort: boolean): void {
+  const pivot = loupe.querySelector<HTMLElement>('.loupe-pivot');
+  if (!pivot) return;
+  pivot.classList.toggle('ressort', ressort && !mouvementReduit());
+  pivot.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+  pivot.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+  // Le reflet glisse à l'opposé de l'inclinaison, comme une lumière fixe sur une carte qui tourne.
+  const face = Math.cos((ry * Math.PI) / 180) >= 0;
+  pivot.style.setProperty('--reflet-x', `${50 - ry * 1.6}%`);
+  pivot.style.setProperty('--reflet-y', `${50 + rx * 1.8}%`);
+  pivot.classList.toggle('de-dos', !face);
+}
+
+loupe.addEventListener('pointermove', (ev) => {
+  const pivot = loupe.querySelector<HTMLElement>('.loupe-pivot');
+  if (!pivot) return;
+  const t = tourner.tire;
+  if (t && t.id === ev.pointerId) {
+    if (!t.bouge && Math.hypot(ev.clientX - t.x, ev.clientY - t.y) < 4) return;
+    t.bouge = true;
+    tourner.ry = t.ry + (ev.clientX - t.x) * 0.55;
+    tourner.rx = Math.max(-70, Math.min(70, t.rx - (ev.clientY - t.y) * 0.4));
+    poserRotation(tourner.rx, tourner.ry, false);
+    return;
+  }
+  if (t || mouvementReduit()) return;
+  // Au survol : la carte s'incline doucement vers le pointeur.
+  const r = pivot.getBoundingClientRect();
+  if (ev.clientX < r.left - 40 || ev.clientX > r.right + 40 || ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40) return poserRotation(0, 0, true);
+  const px = (ev.clientX - r.left) / r.width - 0.5, py = (ev.clientY - r.top) / r.height - 0.5;
+  poserRotation(-py * 16, px * 20, true);
+});
+
+loupe.addEventListener('pointerdown', (ev) => {
+  const t = ev.target as HTMLElement;
+  if (ev.button !== 0 || !t.closest('.loupe-pivot') || t.closest('[data-action], button, a, input')) return;
+  tourner.tire = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, rx: tourner.rx, ry: tourner.ry, bouge: false };
+  loupe.querySelector<HTMLElement>('.loupe-pivot')?.setPointerCapture(ev.pointerId);
+  loupe.classList.add('tire');
+});
+
+function lacherCarte(ev: PointerEvent): void {
+  const t = tourner.tire;
+  if (!t || t.id !== ev.pointerId) return;
+  tourner.tire = null;
+  loupe.classList.remove('tire');
+  // Lâchée, elle revient de face par le chemin le plus court, avec un léger rebond.
+  const tours = Math.round(tourner.ry / 360);
+  tourner.ry = tours * 360;
+  tourner.rx = 0;
+  poserRotation(0, tourner.ry, true);
+  if (t.bouge) ignorerClicLoupe = true;
+}
+loupe.addEventListener('pointerup', lacherCarte);
+loupe.addEventListener('pointercancel', lacherCarte);
+/** Le clic qui termine une rotation ne ferme pas la loupe. */
+let ignorerClicLoupe = false;
 
 function fermerLoupe(): void {
   loupe.classList.remove('ouverte');
@@ -2341,14 +2697,17 @@ function zoomer(pas: number): void {
 }
 
 loupe.addEventListener('click', (ev) => {
+  if (ignorerClicLoupe) { ignorerClicLoupe = false; return; }
   const t = ev.target as HTMLElement;
   const a = t.closest<HTMLElement>('[data-action]');
   if (!a) {
-    if (!t.closest('.carte-jeu, .actions')) fermerLoupe();
+    if (!t.closest('.loupe-pivot, .actions')) fermerLoupe();
     return;
   }
   fermerLoupe();
-  if (a.dataset.action !== 'fermer-loupe') void traiterClic(ev);
+  if (a.dataset.action === 'fermer-loupe') return;
+  // Les actions des écrans (éditeur de deck) d'abord, puis celles de la partie.
+  if (!clicEcran(a, rendre)) void traiterClic(ev);
 });
 
 loupe.addEventListener('wheel', (ev) => {
@@ -2653,21 +3012,68 @@ let panoramique: { pointeur: number; x0: number; y0: number; fx0: number; fy0: n
 
 const transformPlateau = () => `translate(${(vuePlateau.fx * 100).toFixed(3)}%, ${(vuePlateau.fy * 100).toFixed(3)}%) scale(${vuePlateau.z.toFixed(3)})`;
 
+/** Écrans étroits (colonnes masquées) : la pastille du grossissement, posée sur le plateau agrandi. */
 function rendreZoomPlateau(): string {
   if (vuePlateau.z <= 1) return '';
   return `<div class="zoom-plateau"><span data-info="Zoom du plateau : molette pour agrandir ou réduire, tirez une case vide pour déplacer la vue.">× ${vuePlateau.z.toFixed(1).replace('.', ',')}</span><button class="bouton petit" data-action="zoom-plateau-fin">Vue d'ensemble</button></div>`;
 }
 
-/** Pose le zoom sur la table déjà à l'écran, sans redessiner la page. */
-function appliquerVuePlateau(): void {
+const ICONE_VUE_ENTIERE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** Partie du plateau visible dans le cadre, en fractions de la table (origine en haut à gauche). */
+const fenetrePlateau = () => ({ x: -vuePlateau.fx / vuePlateau.z, y: -vuePlateau.fy / vuePlateau.z, t: 1 / vuePlateau.z });
+
+/**
+ * Commandes du zoom, dans le rail à droite du plateau : agrandir, réduire, vue d'ensemble, et, plateau agrandi, un
+ * mini-plan (les pions en points, la partie visible encadrée d'or) qu'on clique ou qu'on tire pour déplacer la vue.
+ */
+function rendreRailZoom(): string {
+  const z = vuePlateau.z, zoome = z > 1;
+  let plan = '';
+  if (zoome) {
+    const f = fenetrePlateau();
+    const points = (message?.vue.pions ?? []).map((p) => {
+      const { ligne, colonne } = versEcran(p.x, p.y);
+      return `<i class="${matiere(p.proprietaire)}${p.empereur ? ' empereur' : ''}" style="left:${(6.0976 + (colonne - .5) * 87.805 / 8).toFixed(2)}%;top:${(15.714 + (ligne - .5) * 68.571 / 8).toFixed(2)}%"></i>`;
+    }).join('');
+    plan = `<div class="mini-plan" data-info="Mini-plan : cliquez ou tirez pour déplacer la vue.">${points}<b class="fenetre" style="left:${(f.x * 100).toFixed(2)}%;top:${(f.y * 100).toFixed(2)}%;width:${(f.t * 100).toFixed(2)}%;height:${(f.t * 100).toFixed(2)}%"></b></div>`;
+  }
+  const aide = 'Molette sur le plateau pour agrandir ou réduire ; plateau agrandi, tirez une case vide pour déplacer la vue.';
+  return `${plan}<div class="boutons-zoom${zoome ? ' actif' : ''}" data-info="${aide}">
+    <button class="bouton-zoom" data-action="zoom-plateau" data-pas="1" aria-label="Agrandir le plateau"${z >= ZOOM_PLATEAU_MAX ? ' disabled' : ''}>+</button>
+    <span class="niveau-zoom">${zoome ? `× ${z.toFixed(1).replace('.', ',')}` : ICONE_LOUPE}</span>
+    <button class="bouton-zoom" data-action="zoom-plateau" data-pas="-1" aria-label="Réduire le plateau"${zoome ? '' : ' disabled'}>−</button>
+    <button class="bouton-zoom entier" data-action="zoom-plateau-fin" aria-label="Vue d'ensemble"${zoome ? '' : ' disabled'}>${ICONE_VUE_ENTIERE}</button>
+  </div>`;
+}
+
+/** Met à jour les commandes du zoom sans les recréer pendant qu'on tire le mini-plan. */
+function majRailZoom(): void {
+  const rail = app.querySelector<HTMLElement>('.rail-zoom');
+  if (!rail) return;
+  const fenetre = rail.querySelector<HTMLElement>('.mini-plan .fenetre');
+  if (!fenetre || vuePlateau.z <= 1 || !planTire) { rail.innerHTML = rendreRailZoom(); return; }
+  const f = fenetrePlateau();
+  Object.assign(fenetre.style, { left: `${(f.x * 100).toFixed(2)}%`, top: `${(f.y * 100).toFixed(2)}%`, width: `${(f.t * 100).toFixed(2)}%`, height: `${(f.t * 100).toFixed(2)}%` });
+}
+
+let finZoom = 0;
+
+/** Pose le zoom sur la table déjà à l'écran, sans redessiner la page. `doux` : la table glisse vers sa nouvelle échelle. */
+function appliquerVuePlateau(doux = false): void {
   const cadre = app.querySelector<HTMLElement>('.cadre-table');
   const table = cadre?.querySelector<HTMLElement>('.table');
   if (!cadre || !table) return;
   const zoome = vuePlateau.z > 1;
-  cadre.classList.toggle('zoome', zoome);
+  clearTimeout(finZoom);
+  cadre.classList.toggle('doux', doux);
+  // Retour à la vue d'ensemble : le cadre reste une fenêtre le temps que la table reprenne sa taille.
+  if (zoome || !doux) cadre.classList.toggle('zoome', zoome);
+  else finZoom = window.setTimeout(() => { if (vuePlateau.z <= 1) app.querySelector('.cadre-table')?.classList.remove('zoome', 'doux'); }, 240);
   table.style.transform = zoome ? transformPlateau() : '';
   cadre.querySelector('.zoom-plateau')?.remove();
   if (zoome) cadre.insertAdjacentHTML('beforeend', rendreZoomPlateau());
+  majRailZoom();
   effacerFleches();
   prevision.classList.remove('visible');
 }
@@ -2681,7 +3087,7 @@ function bornerVuePlateau(): void {
 }
 
 /** Change l'échelle en gardant sous le pointeur le point du plateau qui s'y trouve. */
-function zoomerPlateau(facteur: number, x: number, y: number): void {
+function zoomerPlateau(facteur: number, x: number, y: number, doux = true): void {
   const cadre = app.querySelector<HTMLElement>('.cadre-table')?.getBoundingClientRect();
   if (!cadre?.width) return;
   const v = vuePlateau;
@@ -2692,14 +3098,38 @@ function zoomerPlateau(facteur: number, x: number, y: number): void {
   v.fy = my - (my - v.fy) * z / v.z;
   v.z = z;
   bornerVuePlateau();
+  appliquerVuePlateau(doux);
+}
+
+/** Le mini-plan est tiré : la vue se centre sur le point visé. */
+let planTire: { pointeur: number } | null = null;
+function viserPlan(ev: PointerEvent): void {
+  const plan = app.querySelector<HTMLElement>('.mini-plan')?.getBoundingClientRect();
+  if (!plan?.width) return;
+  const v = vuePlateau;
+  v.fx = .5 - (ev.clientX - plan.left) / plan.width * v.z;
+  v.fy = .5 - (ev.clientY - plan.top) / plan.height * v.z;
+  bornerVuePlateau();
   appliquerVuePlateau();
 }
+app.addEventListener('pointerdown', (ev) => {
+  const plan = (ev.target as HTMLElement).closest<HTMLElement>('.mini-plan');
+  if (!plan || ev.button !== 0 || vuePlateau.z <= 1) return;
+  ev.preventDefault();
+  planTire = { pointeur: ev.pointerId };
+  try { plan.setPointerCapture(ev.pointerId); } catch { /* pointeur déjà relâché */ }
+  viserPlan(ev);
+});
+document.addEventListener('pointermove', (ev) => { if (planTire && ev.pointerId === planTire.pointeur) viserPlan(ev); });
+const finPlan = (ev: PointerEvent) => { if (planTire && ev.pointerId === planTire.pointeur) { planTire = null; majRailZoom(); } };
+document.addEventListener('pointerup', finPlan);
+document.addEventListener('pointercancel', finPlan);
 
 app.addEventListener('wheel', (ev) => {
   if (!(ev.target as HTMLElement).closest('.cadre-table') || glisse?.actif || ev.ctrlKey) return;
   ev.preventDefault();
   // Un cran de molette vaut environ 100 ; un pavé tactile envoie beaucoup de petits pas.
-  zoomerPlateau(Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * 0.0018), ev.clientX, ev.clientY);
+  zoomerPlateau(Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * 0.0018), ev.clientX, ev.clientY, Math.abs(ev.deltaY) >= 40);
 }, { passive: false });
 
 document.addEventListener('pointermove', (ev) => {
@@ -3008,7 +3438,7 @@ function poserFantome(g: Glisse, action: Intention, but: Point, puis?: Intention
     if (accepte && puis) void enchainer(puis);
     if (depot !== d) return;
     // Refusé : le double disparaît et le plateau est redessiné. Accepté : il attend le message du serveur, pas plus de 3 s.
-    if (!accepte) { retirerDepot(); rendre(); return; }
+    if (!accepte) { if (d.type === 'carte' && selection?.type === 'carte' && selection.uid === d.uid) selection = null; retirerDepot(); rendre(); return; }
     d.minuteur = window.setTimeout(() => { if (depot === d) { retirerDepot(); rendre(); } }, 3000);
   }, duree);
 }
@@ -3117,7 +3547,8 @@ app.addEventListener('mouseout', (ev) => {
  */
 const ENTREES: [string, (el: HTMLElement) => string][] = [
   ['.partie', () => session?.code ?? ''],
-  ['.fente > .carte-jeu', () => (selection ? `${selection.type}:${selection.uid}` : '')],
+  ['.fente > .carte-jeu', () => (selection ? `${selection.type}:${selection.uid}` : `choix:${message?.vue.decision?.modele ?? ''}`)],
+  ['.consigne-placement', () => 'placement'],
   ['.place-main', (el) => el.querySelector<HTMLElement>('[data-uid]')?.dataset.uid ?? ''],
   ['.surcouche, .draft', () => cleSurcouche],
   ['.cartes-draft .porte-carte', (el) => `${cleSurcouche}:${el.querySelector<HTMLElement>('[data-uid]')?.dataset.uid ?? el.style.getPropertyValue('--i')}`],
@@ -3127,7 +3558,7 @@ const ENTREES: [string, (el: HTMLElement) => string][] = [
   ['.panneau-partie, .panneau', () => panneau?.genre ?? ''],
   ['.tiroir', () => 'bac'],
   ['.journal p.recente', () => String(journal.length)],
-  ['.quete', (el) => `${el.dataset.quete}:${el.classList.contains('finie')}`],
+  ['.quete-rail', (el) => `${el.dataset.quete}:${el.dataset.avance}:${el.classList.contains('finie')}`],
   ['.fiche-quete', (el) => el.querySelector('h3')?.textContent ?? ''],
   ['.main-joueur .eventail', (el) => (el.parentElement?.classList.contains('pose') ? 'pose' : 'repos')],
 ];
@@ -3200,27 +3631,24 @@ setInterval(battreChrono, 500);
 
 // ---------------------------------------------------------------- sauvegardes (partie sur cet écran)
 
-const CLE_POINTS = 'lqd:sauvegardes';
-interface PointSauvegarde { nom: string; date: string; partie: SauvegardeLocale }
-
-function pointsSauvegarde(): PointSauvegarde[] {
-  try { return JSON.parse(localStorage.getItem(CLE_POINTS) ?? '[]'); } catch { return []; }
-}
+// Les points de sauvegarde de « Jouer seul » sont gardés sur le compte (30 au plus ; /api/seul/points).
+const pointsSauvegarde = (): PointSeul[] => seulDuCompte().points;
 
 
 function partieLocale(): SauvegardeLocale | null {
   return etatLocal ? { graine: etatLocal.graine, options: etatLocal.options, actions: etatLocal.historique } : null;
 }
 
-function sauverPoint(): void {
+async function sauverPoint(): Promise<void> {
   const partie = partieLocale();
   if (!partie) return;
   const nom = prompt('Nom du point de sauvegarde :', `Tour ${etatLocal!.tour} · ${partie.actions.length} actions`);
   if (!nom) return;
-  const liste = pointsSauvegarde();
-  liste.unshift({ nom, date: new Date().toLocaleString('fr-FR'), partie });
-  localStorage.setItem(CLE_POINTS, JSON.stringify(liste.slice(0, 30)));
-  notifier('Point de sauvegarde enregistré (menu « Jouer seul »).');
+  try {
+    const point = await requete<PointSeul>('/api/seul/points', { nom, donnees: partie });
+    retenirSeul({ ...seulDuCompte(), points: [point, ...seulDuCompte().points].slice(0, 30) });
+    notifier('Point de sauvegarde enregistré sur votre compte (menu « Jouer seul »).');
+  } catch (err) { notifier(`Point de sauvegarde refusé : ${(err as Error).message}`); }
 }
 
 function exporter(): void {
@@ -3247,6 +3675,7 @@ async function importer(fichier: File): Promise<void> {
 app.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const form = ev.target as HTMLFormElement;
+  if (soumissionEcran(form)) return;
   const code = String(new FormData(form).get('code') ?? '').trim().toUpperCase();
   if (code) await ouvrir(code);
 });
@@ -3259,7 +3688,6 @@ async function verifierPartie(s: Session): Promise<void> {
   try {
     const r = await fetch(`/api/parties/${s.code}${s.jeton ? `?jeton=${s.jeton}` : ''}`).catch(() => null);
     if (session === s && r && (r.status === 404 || r.status === 403)) {
-      localStorage.removeItem(`lqd:${s.code}`);
       retourMenu(`La partie ${s.code} n'existe plus (le serveur a redémarré). Créez-en une nouvelle.`);
     }
   } finally {
@@ -3273,21 +3701,26 @@ function retourMenu(texte?: string): void {
   if (texte) notifier(texte);
 }
 
-/** Ouvre une partie : reprend le siège mémorisé, sinon prend le siège libre, sinon regarde en spectateur. */
+/**
+ * Ouvre une partie : reprend le siège du compte (sa liste de parties, gardée sur le serveur), sinon prend le siège
+ * libre (le serveur rend aussi le siège que le compte tient déjà), sinon regarde en spectateur.
+ */
 async function ouvrir(code: string): Promise<void> {
   const connue = retrouver(code);
   if (connue) {
-    // Le serveur gratuit oublie les parties quand il redémarre : vérifier qu'elle existe encore.
+    // La partie a pu être effacée (30 jours sans mouvement) : vérifier qu'elle existe encore.
     const r = await fetch(`/api/parties/${code}${connue.jeton ? `?jeton=${connue.jeton}` : ''}`).catch(() => null);
     if (r && (r.status === 404 || r.status === 403)) {
-      localStorage.removeItem(`lqd:${code}`);
       return retourMenu(`La partie ${code} n'existe plus (le serveur a redémarré). Créez-en une nouvelle.`);
     }
+    // Partie pas encore commencée : le premier message rouvre le salon (choix du deck, réglages).
+    salonAuRetour = true;
     return connecter(connue);
   }
   try {
     const r = await requete<{ code: string; jeton: string; joueur: IdJoueur }>(`/api/parties/${code}/rejoindre`);
-    memoriser(r);
+    // Le salon laisse au joueur qui arrive le temps de choisir son deck ; il se ferme quand la partie commence.
+    salonOuvert = true;
     connecter(r);
   } catch (err) {
     const texte = (err as Error).message;
@@ -3307,8 +3740,22 @@ installerDessins();
 document.documentElement.style.setProperty('--plateau', imageDeFond(plateauSvg()));
 
 const parametres = new URLSearchParams(location.search);
-const codeUrl = parametres.get('partie');
-const sauvegarde = parametres.has('local') ? sauvegardeLocale() : null;
-if (sauvegarde) demarrerLocal(sauvegarde);
-else if (codeUrl) ouvrir(codeUrl.toUpperCase());
-else rendre();
+// Lien d'invitation (?partie=CODE) : rien n'est gardé dans le navigateur. Un invité sans compte s'inscrit ; le code
+// part avec son inscription et revient dans le lien de l'e-mail de confirmation (?confirmer=…&partie=CODE).
+const codeUrl = /^[A-Za-z0-9]{6}$/.test(parametres.get('partie') ?? '') ? parametres.get('partie')!.toUpperCase() : null;
+const reprendreSeul = parametres.has('local');
+// Un compte est obligatoire pour jouer : la page montre d'abord la connexion (ou le chargement), et n'ouvre le lien
+// de partie reçu, ou la partie « Jouer seul » en cours (gardée sur le compte), qu'une fois le joueur connecté et ses
+// données chargées. Les liens reçus par e-mail (confirmation, nouveau mot de passe) sont suivis aussi ; une partie
+// ouverte ne se redessine pas.
+demarrerComptes(parametres, {
+  rerendre: () => { if (!session) rendre(); },
+  annoncer: notifier,
+  quandPret: () => {
+    if (session) return;
+    const sauvegarde = reprendreSeul ? sauvegardeLocale() : null;
+    if (sauvegarde) demarrerLocal(sauvegarde);
+    else if (codeUrl) void ouvrir(codeUrl);
+  },
+});
+rendre();

@@ -3,7 +3,7 @@
 // inflige des dégâts ordinaires).
 
 import { describe, expect, it } from 'vitest';
-import { appliquer, coutCarte, decksAutorises, deplacementsPossibles } from '../../src/moteur/partie.ts';
+import { appliquer, coutCarte, deplacementsPossibles } from '../../src/moteur/partie.ts';
 import { infliger } from '../../src/moteur/combat.ts';
 import { recalculer } from '../../src/moteur/derive.ts';
 import { ErreurRegle } from '../../src/moteur/types.ts';
@@ -20,7 +20,7 @@ function avancer(etat: Etat, phase: Phase, joueur: IdJoueur): Etat {
     if (e.decision) throw new Error(`Choix inattendu : ${e.decision.consigne}`);
     const j = e.joueurActif;
     if (e.phase === 'pioche') {
-      e = jouer(e, e.pioche ? { type: 'garder_carte', joueur: j, index: 0 } : { type: 'choisir_deck', joueur: j, deck: decksAutorises(e, j)[0] });
+      e = jouer(e, e.pioche ? { type: 'garder_carte', joueur: j, index: 0 } : { type: 'piocher', joueur: j });
     } else if (e.phase === 'production') {
       const p = e.productionEnAttente[0];
       e = jouer(e, { type: 'choisir_production', joueur: j, batiment: p.batiment, deck: p.decks[0] });
@@ -176,10 +176,10 @@ describe('Héra', () => {
     e = jouer(e, { type: 'passer', joueur: 0 });
     expect(deplacementsPossibles(e, p.uid)).toContainEqual({ x: 2, y: 3 });
     e = jouer(e, { type: 'deplacer', joueur: 0, pion: p.uid, vers: { x: 2, y: 3 } });
-    // Production au début de votre tour : 1 reroll.
-    const avant = e.joueurs[0].rerolls;
+    // Production au début de votre tour : 2 PO au niveau 2 (en plus du gain du tour).
+    const avant = e.joueurs[0].dollars;
     e = avancer(e, 'jeu', 0);
-    expect(e.joueurs[0].rerolls - avant).toBe(1);
+    expect(e.joueurs[0].dollars - avant).toBe(e.options.gainParTour + 2);
     // Il garde son actif.
     e = avancer(e, 'actifs', 0);
     const allie = poser(e, 'renanda-contrebandiere', 0, 5, 1);

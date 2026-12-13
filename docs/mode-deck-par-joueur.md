@@ -1,0 +1,152 @@
+# Un deck par joueur
+
+Demande de Julian du 12/12/2026 : préparer, à côté du jeu à 4 decks partagés, un mode où chaque joueur construit son deck et ne pioche que dans le sien (option de règle `decksConstruits`).
+
+Depuis le 13/12/2026 (étape 2 du passage au jeu de cartes à collectionner, décision de Julian du 12/12/2026 au soir), c'est le seul mode de jeu : le jeu à 4 decks partagés et les Prières ont été retirés du moteur, de l'interface, des simulations et des tests. Ce document en garde l'histoire : les sections « Cartes à revoir » décrivent l'état d'avant la révision de Julian.
+
+## Règles en place dans le moteur
+
+Règles de la demande de Julian et de ses réponses du 12/12/2026.
+
+| Point | Règle | Option |
+| --- | --- | --- |
+| Construction | Chaque joueur construit son deck : 60 cartes (de 60 à 80 jusqu'à l'étape 5 du 13/12/2026), 3 exemplaires au plus d'une même carte commune, 2 d'une rare, 1 d'une épique. Aucune autre limite : nombre de divinités, d'épiques ou de cartes universelles libres. | `decksConstruits`, `tailleDeck`, `exemplairesParRarete` |
+| Divinité | À la création du deck, le joueur choisit une divinité. Il gagne 1 faveur de cette divinité au début de chacun de ses tours. Elle donne aussi le dos de ses cartes. | `faveurDiviniteParTour` |
+| Faveurs à la pioche | Aucune : ni à la pioche du tour, ni à la main de départ. Les autres faveurs viennent des bâtiments et des effets des cartes. | — |
+| Decks | Chaque joueur ne pioche que dans son deck, mélangé au début de la partie. | — |
+| Main de départ | 5 cartes, piochées après le placement des Empereurs. | `cartesDepart: 5` |
+| Mulligan | Libre, une fois : le joueur choisit les cartes de sa main à remplacer (aucune, certaines ou toutes). Elles retournent dans le deck, qui est mélangé, puis il en pioche autant. Chaque carte ne se remplace qu'une fois. Le premier joueur décide d'abord, puis le second. | `mulligan` |
+| Pioche du tour | 1 carte, prise sur le dessus de son deck, à chaque tour, premier tour du premier joueur compris. | `cartesRegardees: 1` |
+| Scan | Règle de Julian du 12/12/2026 au soir : chaque carte piochée (pioche du tour ou effet) est choisie parmi 3 cartes du dessus du deck, plus 1 par autre source de Scan ; les autres passent sous le deck. (D'abord : 2 cartes au lieu d'1.) | — |
+| Deck vide | Fatigue : au début de chacun de ses tours, chacun de ses Empereurs subit 1 dégât (dégât ordinaire : Bouclier et Blindé s'appliquent, comme pour « perd 1 PV »). La fatigue peut faire perdre la partie. | `fatigue` |
+| Effets de pioche | « Un deck au choix », « un deck aléatoire », « le deck Héra » ou « chacun des 4 decks » désignent toujours le deck du joueur. « 1 carte de chacun des 4 decks » donne 4 cartes. | — |
+
+Ces règles sont les valeurs par défaut de `src/moteur/regles.ts` ; une partie se crée avec `creerPartie({ graine, options: { decksConstruits: [deckA, deckB] } })` (`deckDepart(id)` de `src/moteur/decks-depart.ts` donne un deck de départ). L'IA des simulations les joue : `jouerPartieIA({ graine, decks: [deckA, deckB] })`. Tests : `tests/deck-par-joueur.test.ts`.
+
+Interface (13/12/2026) : chaque joueur choisit son deck dans le salon (ou les deux decks pour « Jouer seul ») parmi les six decks de départ et ses decks de « Mes decks » (enregistrés sur son compte depuis l'étape 5 ; le deck libre du navigateur est retiré) ; écran du mulligan après le placement des Empereurs ; pioche du tour d'un clic sur son deck (choix parmi les cartes regardées avec Scan). Les Prières n'existent plus.
+
+## Réponses de Julian (12/12/2026)
+
+1. Construction : de 60 à 80 cartes (60 exactement depuis le 13/12/2026) ; 3 exemplaires au plus d'une commune, 2 d'une rare, 1 d'une épique. Rien n'empêche un deck plein d'épiques ou de divinités.
+2. Pas de faveur à la pioche. Le joueur choisit une divinité en créant son deck et en gagne 1 faveur au début de chaque tour.
+3. Mulligan libre : chaque carte peut être remplacée une seule fois.
+4. Le premier joueur pioche à son premier tour.
+5. Deck vide : fatigue, les Empereurs perdent 1 PV au début du tour.
+6. Le nouveau sens des Prières et de Scan convient. (Les Prières ont ensuite été retirées, le 12/12/2026 au soir.)
+
+## Six decks de départ (12/12/2026)
+
+Demande de Julian : un deck par divinité et deux decks à deux divinités, construits autour des archétypes qui se prêtent le mieux à un deck, avec une bonne répartition de pions, de sorts et de bâtiments. Ils sont dans `data/decks-depart.json` et dans l'atelier (onglet « Decks de départ »), où Julian les ajuste carte par carte ; `tests/deck-par-joueur.test.ts` les fait vérifier par le moteur.
+
+| Deck | Divinité | Archétype | Pions / sorts / bâtiments | Épiques |
+| --- | --- | --- | --- | --- |
+| La Toile de Khim Tay | Khim Tay | Araignées et contrôle | 28 / 19 / 13 | Lila, Dalpha, Amrar'Ga, Kalvan, Œil de Khim Tay, Les trois cœurs d'Animenor |
+| La Peste rouge | Héra | Cases infectées et Corrompus | 30 / 18 / 12 | Umburz, Lisvall'Ba, Zajaex'us, Rosariel l'enfant maudit, Grande peste, Lune rouge |
+| Le Bosquet sacré | Filitus | Arbres et soins | 29 / 19 / 12 | Mélène, Eraserias, Ahvaïn, Rodrygue IV, L'épée Vie, Œil de Filitus |
+| Les Pirates de la Baie | Renanda | Déplacements forcés et pièges | 29 / 18 / 13 | Leopold De Ponce, Meerymah, Ödos, Piston de mort, Hodora |
+| L'Essaim de la nuit | Héra (faveurs Héra et Khim Tay) | Jetons Zal'Dry et Araignée, sacrifices | 25 / 21 / 14 | Za'Lelelele, Lila, Âpreté, Rosariel l'enfant maudit |
+| La Batterie de la Baie | Filitus (faveurs Filitus et Renanda) | Forteresse et artillerie : Magnétique, attirer, engins de siège | 31 / 16 / 13 | L'Humanité, Piston de mort |
+
+Choix communs aux six :
+
+- 60 cartes, le minimum : chaque carte a plus de chances de sortir.
+- 12 à 14 bâtiments, presque tous communs à 1 PO : avec 1 faveur par tour de la divinité, ce sont eux qui paient le reste. Chaque deck a des bâtiments à faveurs de ses divinités et 2 ou 3 bâtiments à PO.
+- Les duos sont pris là où les cartes hybrides font un deck : Héra et Khim Tay partagent les jetons (Ba'Hal, Couvée, Charnier, Za'Lelelele, Cité Rouge) ; Filitus et Renanda, la défense et les déplacements (Capitaine Kraes Miakrevi, Repli ordonné, Repêchage, L'Humanité). La divinité d'un duo est celle qui a le moins de bâtiments à faveurs dans le deck.
+- Quelques cartes universelles dans chacun : Bandages, Corvée des bâtisseurs, et selon le deck Garde du corps, Mercenaire, Marché, Catapulte, Bélier de siège.
+- Laissées de côté exprès : les cartes « sans effet » de la liste ci-dessous, Désespoir, Assassin royal, Cité de Sang et Possession (les plus fortes de la liste « Plus fortes »), et les cartes à trois divinités.
+
+Les six decks joués entre eux par l'IA le 12/12/2026 (avec l'ancien outil `npm run decks-depart -- 10 1`, remplacé depuis par `npm run tournoi`, dont le rapport est `docs/simulations-decks.md` : 10 parties par affiche, 210 parties, 31 tours par joueur en moyenne, 46 % arrêtées à la limite de 40 tours chacun ; à 10 parties par affiche, un pourcentage peut se tromper de 30 points) :
+
+| Deck | Victoires - défaites |
+| --- | --- |
+| La Toile de Khim Tay | 25 - 9 |
+| Les Pirates de la Baie | 15 - 17 |
+| L'Essaim de la nuit | 13 - 16 |
+| La Batterie de la Baie | 12 - 9 |
+| Le Bosquet sacré | 7 - 3 (il ne perd presque jamais, mais 9 miroirs sur 10 vont à la limite) |
+| La Peste rouge | 6 - 24 |
+
+Le premier joueur gagne 49 % des parties conclues. La Peste rouge est la plus faible face à l'IA, qui ne tire pas parti des cases infectées ; une version plus directe (sans Lisvall'Ba, Grande peste, Fléau des rois ni Élixir, avec plus de Tours, d'Archers de sang et de Portails de Morgul) n'a pas fait mieux (7 - 28), elle est donc restée telle quelle. C'est le premier deck à essayer entre joueurs. Le Bosquet sacré garde le défaut de Filitus dans le mode à 4 decks : il tient, mais gagne peu.
+
+## Cartes à revoir
+
+Mise à jour du 12/12/2026 au soir : Julian a revu toutes les cartes dans l'atelier (45 modifications reportées, voir `CLAUDE.md`, « Modifications de Julian du 12/12/2026 au soir ») et la liste est vide. Ce qui suit est l'état d'avant, gardé pour mémoire.
+
+La liste de travail était dans `data/mode-deck-a-revoir.json` (58 entrées, 52 cartes), montrée dans l'atelier (onglet « Decks de départ », filtre « À revoir » de l'onglet « Cartes », rappel dans la fiche de chaque carte) avec une piste pour chacune. Elle reprend les quatre groupes ci-dessous et en ajoute deux :
+
+- Coût de trois divinités (10) : Sarar, Possession, Échange des âmes, Éveil des pierres, Ymrid Roi de l'ancien Empire, Sanctuaire inviolable, Souffle de vie, L'Humanité (deux divinités, mais 5 + 5 + 5 PO), Grande marée, Neona Raxh. Avec 1 faveur par tour de la seule divinité choisie, elles ne se paient qu'avec des bâtiments à deux divinités ou des faveurs aléatoires.
+- Plus fortes dans un deck construit (13) : Désespoir, Assassin royal (2 exemplaires possibles dans n'importe quel deck), Don de mort, Possession, Chef de guerre, Portail de Morgul, Cité de Sang, Moisson, Arquebusier de la Baie, Destruction et Dynamite (les bâtiments sont presque la seule source de faveurs), et les deux cartes Récompense, dont la quête tient maintenant dans un seul deck.
+
+Lecture des 224 cartes et de leurs traductions. Les cartes qui piochent simplement (« piochez 1 carte ») ou qui gagnent des faveurs de leur divinité restent telles quelles.
+
+### Sans effet dans ce mode (4)
+
+Elles agissent sur le choix du deck à la pioche, qui n'existe plus. Elles se jouent encore, mais ne font rien.
+
+| Carte | Deck | Texte |
+| --- | --- | --- |
+| L'ère de Filitus | Filitus, Rare, sort | Pendant 2 tours, les joueurs doivent piocher dans le deck Filitus. |
+| L'ère d'Héra | Héra, Commun, sort | Pendant 2 tours, les joueurs doivent piocher dans le deck Héra. |
+| Interdit | Khim Tay, Rare, sort | Choisissez un deck : votre adversaire ne peut pas y piocher pendant ses 2 prochains tours. |
+| Éclipse | Khim Tay, Épique, sort | Choisissez un deck : plus personne ne peut y piocher jusqu'à la fin de la partie. |
+
+Il faut leur donner un autre effet, ou les réserver au mode à 4 decks. Julian a refait L'ère de Filitus, L'ère d'Héra et Interdit le 12/12/2026 au soir ; Éclipse reste sans effet (13/12/2026).
+
+### Texte à réécrire : « deck au choix », « deck aléatoire », « chacun des 4 decks » (12)
+
+Le moteur les fait déjà piocher dans le deck du joueur ; seul le texte doit changer (« piochez 1 carte », « le premier bâtiment de votre deck »…).
+
+| Carte | Deck | Texte actuel | Remarque |
+| --- | --- | --- | --- |
+| Belleville | Filitus, Rare, bâtiment | Actif : payez 3 PO pour piocher le premier bâtiment du deck de votre choix. | Dans un deck construit, on sait quel bâtiment sortira : l'effet devient plus fort. |
+| Reconstruction | Filitus, Commun, sort | … posez gratuitement le premier bâtiment de même rareté du deck de votre choix. | Idem. |
+| Portail de Rasdanar | Héra, Rare, bâtiment | Actif : payez 8 faveurs Héra pour piocher le premier pion d'un deck aléatoire et l'invoquer gratuitement… | Idem : il ne tire plus au hasard parmi 4 decks. |
+| Fosse aux cadavres | Héra, Commun, bâtiment | Actif : sacrifiez un pion allié pour piocher 1 carte d'un deck aléatoire. | |
+| Loup Le Baud | Khim Tay, Rare, pion | Actif : piochez 1 carte d'un deck aléatoire. | |
+| Moisson | Khim Tay, Commun, sort | Piochez 2 cartes de decks aléatoires. | |
+| Umis Grise, l'Oeil du Chaos | Khim Tay, Rare, pion | Actif : chaque joueur pioche 1 carte d'un deck aléatoire. | Chacun pioche dans son propre deck. |
+| Neona Raxh | Renanda, Épique, pion | Actif : piochez 1 carte d'un deck aléatoire. | |
+| Nouveau départ | Renanda, Rare, sort | Chaque joueur défausse sa main, puis pioche 5 cartes de decks aléatoires. | Peut vider un petit deck très vite. |
+| Butin de guerre | Universelles, Rare, sort | Piochez 1 carte d'un deck aléatoire ; vous pouvez la jouer gratuitement ce tour. | |
+| Conseil de guerre | Universelles, Épique, sort | Piochez 1 carte de chacun des 4 decks. | Donne 4 cartes de son deck. |
+| Père Saltim | Universelles, Épique, pion | Actif : piochez 2 cartes de decks aléatoires. | Son autre actif est dans la liste suivante. |
+
+### Affaiblies : faveurs aléatoires ou de chacun des 4 decks (10)
+
+Elles fonctionnent, mais dans un deck à une ou deux divinités, une partie des faveurs tombe dans des divinités qu'on ne joue pas. Une réécriture possible : « faveurs de la divinité de votre choix » au lieu de « faveurs aléatoires ».
+
+Avec la nouvelle règle des faveurs (1 par tour, de la divinité choisie), ces cartes et les bâtiments qui produisent des faveurs d'autres divinités deviennent en revanche le seul moyen de payer un deck à plusieurs divinités.
+
+| Carte | Deck | Texte |
+| --- | --- | --- |
+| Floraison | Filitus, Commun, sort | Gagnez 4 faveurs aléatoires. |
+| Temple des Dix | Filitus, Commun, bâtiment | Actif : payez 1, 2 ou 3 faveurs Filitus pour gagner autant de faveurs d'un autre deck aléatoire. |
+| Constante Desäng | Filitus, Épique, pion | Actif : gagnez 1 ou 2 faveurs (aléatoire) de chacun des 4 decks. |
+| Autel du sacrifice | Héra, Commun, bâtiment | Actif : infligez 1 dégât à un de vos Empereurs pour gagner 2 faveurs aléatoires. |
+| Kal'Go | Khim Tay, Rare, pion | Actif : gagnez 1 faveur aléatoire. |
+| Temple de Khim Tay | Khim Tay, Commun, bâtiment | Actif : gagnez 1 faveur aléatoire. |
+| Prière ouverte | Universelles, Rare, pion | Actif : gagnez 4 faveurs aléatoires. |
+| Père Saltim | Universelles, Épique, pion | Actif : gagnez 10 faveurs d'un deck aléatoire. |
+| Marché ambulant | Universelles, Commun, bâtiment | Actif : gagnez 1 faveur aléatoire. |
+| Puissance divine | Universelles, Rare, sort | Gagnez 2 faveurs de chacun des 4 decks. |
+
+Savoir multiple (« piochez 1 carte par type de faveur que vous possédez ») fonctionne aussi, mais devient faible dans un deck à une seule divinité.
+
+### Sens changé par la pioche d'une seule carte (8)
+
+Elles fonctionnent avec la règle « Scan » décrite plus haut, mais rapportent moins qu'avec la pioche de 3 cartes. Les Prières ont été retirées depuis, et les cinq bâtiments à Prière refaits par Julian (1 / 2 / 3 PO, Marché à actifs).
+
+| Carte | Deck | Ce qu'elle donne |
+| --- | --- | --- |
+| Bibliothèque interdite | Khim Tay, Commun, bâtiment | Scan |
+| Oracle de l'Empire | Khim Tay, Commun, pion | Scan |
+| Umis Grise, l'Oeil du Chaos | Khim Tay, Rare, pion | Scan |
+| Remparts de la cité | Filitus, Commun, bâtiment | 1 Prière par tour |
+| Autel du sacrifice | Héra, Commun, bâtiment | 1 Prière par tour |
+| Cité des exilés | Khim Tay, Commun, bâtiment | 1 Prière par tour |
+| Baie des confédérés | Renanda, Commun, bâtiment | 1 Prière par tour |
+| Marché | Universelles, Rare, bâtiment | 1 Prière par tour |
+
+### Quêtes
+
+Elles deviennent plus faciles : on peut mettre dans son deck toutes les cartes d'une quête. Œil de Khim Tay et Œil de Filitus (« La Darpha perdue ») vont ensemble dans un deck Khim Tay et Filitus. Le réglage `quetes: 'joueur'` (chacun avance pour lui) reste le plus naturel.

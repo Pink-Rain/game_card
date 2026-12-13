@@ -5,6 +5,7 @@
 // répond, la brique est rejouée depuis le début avec les réponses déjà données (Tache.reponses).
 
 import catalogue from '../../data/effets/catalogue.json' with { type: 'json' };
+import { definitionPiege, valeurEffet } from './lexique.ts';
 import { infliger as infligerInstance } from './combat.ts';
 import { JETONS, MODELES } from './cartes.ts';
 import { auras, avecBonus, capacitesDe, ciblesAura, immunise, recalculer } from './derive.ts';
@@ -24,7 +25,6 @@ import type {
   ModeleJeton, MotCle, Mouvement, OptionDecision, Pion, Ref, Tache,
 } from './types.ts';
 
-const PIEGES = (catalogue as unknown as { pieges: Record<string, { degats: number; infecter?: boolean }> }).pieges;
 
 /** Ordre du d12 des mots-clés aléatoires (CLAUDE.md, « Mots-clés »), lu dans le catalogue. */
 const D12 = (catalogue as unknown as { mots_cles: MotCle[] }).mots_cles;
@@ -48,7 +48,7 @@ export function creerPion(e: Etat, n: NouveauPion): Pion {
     types: [...n.types], carte: n.carte, empereur: n.empereur, aBouge: false, attaques: 0, actifUtilise: false,
     base: { atk: n.atk, pvMax: n.pv, deplacement: n.deplacement, portee: n.portee, motsCles: [...n.motsCles], types: [...n.types] },
     bonusPv: 0, silence: false, interdits: [], modes: [], deplaceApresAttaque: false, cumuls: {}, blessePar: null,
-    attaquesBonus: 0, deplacementsBonus: 0, passager: null,
+    attaquesBonus: 0, deplacementsBonus: 0, passager: null, arriveTour: e.tour,
   };
   e.pions.push(p);
   return p;
@@ -86,7 +86,7 @@ function invoquerCartes(x: Exec, b: Brique, ids: string[]): Ref[] | null {
     const libres = casesEmplacement(x, b.ou).filter((c) => casesDu({ ...c, largeur: m.largeur })
       .every((z) => caseLibre(e, z) && !prises.some((p) => memeCase(p, z))));
     if (!libres.length) continue;
-    const [c] = choisirCases(x, libres, 1, `Choisissez la case de ${m.nom}`);
+    const [c] = choisirCases(x, libres, 1, `Choisissez la case de ${m.nom}`, m.id, poses.map((z) => ({ case: z.c, modele: z.m.id })));
     prises.push(...casesDu({ ...c, largeur: m.largeur }));
     poses.push({ m, c });
   }
@@ -149,7 +149,7 @@ function invoquerJetonsNeufs(x: Exec, b: Brique): Ref[] | null {
   for (const [i, jeton] of aPoser.entries()) {
     const restantes = libres.filter((c) => !cases.some((d) => memeCase(c, d)));
     if (!restantes.length) break;
-    cases.push(restantes[demander(x, { consigne: `Choisissez la case du jeton ${jeton.nom} (${i + 1} / ${aPoser.length}).`, options: restantes.map((c) => ({ case: c })) })]);
+    cases.push(restantes[demander(x, { consigne: `Choisissez la case du jeton ${jeton.nom} (${i + 1} / ${aPoser.length}).`, options: restantes.map((c) => ({ case: c })), poses: cases.map((c, k) => ({ case: c, modele: aPoser[k].id })) })]);
   }
   const refs: Ref[] = [];
   cases.forEach((c, i) => {
@@ -228,8 +228,8 @@ export function lancer(e: Etat, l: Lancement, ev: Evenement[]): void {
     e.limites[cle] = (e.limites[cle] ?? 0) + 1;
   }
   // Coût en ressources d'un effet déclenché (Léviathan d'acier : payer 6 $) ; un actif paie le sien avant d'être lancé.
-  const ressources = { dollars: cap.cout?.dollars ?? 0, faveurs: cap.cout?.faveurs ?? {} };
-  if ((ressources.dollars || cap.cout?.faveurs) && l.declencheur !== 'actif') {
+  const ressources = coutCapacite(cap, l.source ? (e.batiments.find((z) => z.uid === l.source) ?? e.pions.find((z) => z.uid === l.source)) : null);
+  if (aUnCoutRessources(cap) && l.declencheur !== 'actif') {
     if (!peutPayer(e, l.joueur, ressources)) return;
     effets.unshift({ brique: '_payer', ...ressources });
   }
@@ -250,8 +250,13 @@ interface InfoDeclenchement {
   contexte?: Partial<Contexte>;
 }
 
-function conditionRemplie(e: Etat, cond: Record<string, unknown> | undefined, info: InfoDeclenchement, proprietaire?: IdJoueur): boolean {
+function conditionRemplie(e: Etat, cond: Record<string, unknown> | undefined, info: InfoDeclenchement, proprietaire?: IdJoueur, objet?: Pion | Batiment): boolean {
   if (!cond) return true;
+  // Désespoir : « au début de votre deuxième prochain tour » = au moins 3 tours de joueur depuis son arrivée.
+  if (typeof cond.tours_depuis_arrivee_min === 'number') {
+    const arrive = objet && 'arriveTour' in objet ? objet.arriveTour : undefined;
+    if (arrive === undefined || e.tour - arrive < cond.tours_depuis_arrivee_min) return false;
+  }
   if (cond.objet !== undefined && cond.objet !== info.objet) return false;
   // Ymrid : la case où il entre est sur la dernière rangée du plateau, vue de son propriétaire (rangée 8).
   if (cond.derniere_rangee !== undefined) {
@@ -268,7 +273,7 @@ function conditionRemplie(e: Etat, cond: Record<string, unknown> | undefined, in
 /** Lance les capacités d'un objet (pion ou bâtiment) qui ont ce déclencheur. */
 export function declencher(e: Etat, objet: Pion | Batiment, declencheur: string, ev: Evenement[], info: InfoDeclenchement = {}): void {
   for (const cap of capacitesDe(e, objet)) {
-    if (cap.declencheur !== declencheur || !conditionRemplie(e, cap.condition, info, objet.proprietaire)) continue;
+    if (cap.declencheur !== declencheur || !conditionRemplie(e, cap.condition, info, objet.proprietaire, objet)) continue;
     lancer(e, { joueur: objet.proprietaire, modele: objet.modele, source: objet.uid, capacite: cap, declencheur, contexte: info.contexte }, ev);
   }
 }
@@ -389,7 +394,7 @@ export function repondre(e: Etat, j: IdJoueur, option: number, ev: Evenement[]):
   resoudre(e, ev);
 }
 
-interface Demande { consigne: string; options: OptionDecision[]; cartes?: Carte[]; facultatif?: boolean; joueur?: IdJoueur; secret?: boolean }
+interface Demande { consigne: string; options: OptionDecision[]; cartes?: Carte[]; facultatif?: boolean; joueur?: IdJoueur; secret?: boolean; poses?: Decision['poses'] }
 
 /** Pose une question au joueur ; renvoie l'index choisi (ou -1) quand la réponse est connue. Un choix unique est automatique. */
 function demander(x: Exec, d: Demande): number {
@@ -399,6 +404,7 @@ function demander(x: Exec, d: Demande): number {
   throw new Suspension({
     joueur: d.joueur ?? x.t.joueur, modele: x.t.modele, consigne: d.consigne, options: d.options,
     ...(d.cartes ? { cartes: d.cartes } : {}), facultatif: !!d.facultatif, ...(d.secret ? { secret: true } : {}),
+    ...(d.poses?.length ? { poses: d.poses } : {}),
   });
 }
 
@@ -496,7 +502,7 @@ function designer(x: Exec, selBrut: unknown, consigne: string, opt: OptionsCible
     // Personne à tirer : comme pour un choix, un sort ou un actif qui n'a encore rien fait est refusé.
     if (!liste.length) return opt.cible === false ? [] : sansCible(x);
     const tires: Ref[] = [];
-    for (let i = 0; i < nombre && liste.length; i++) tires.push(liste.splice(entier(e, liste.length), 1)[0]);
+    for (let i = 0; i < nombre && liste.length; i++) tires.push(liste.splice(tirerUneFois(x, liste.length), 1)[0]);
     return tires;
   }
   // choix
@@ -519,7 +525,7 @@ function valeur(x: Exec, v: unknown): number {
   // Valeur tirée au hasard entre deux bornes comprises ({"hasard": [1, 2]}), avec le générateur à graine de la partie.
   if (v && typeof v === 'object' && 'hasard' in v) {
     const [min, max] = (v as { hasard: [number, number] }).hasard;
-    return min + entier(x.e, Math.max(0, max - min) + 1);
+    return min + tirerUneFois(x, Math.max(0, max - min) + 1);
   }
   if (v && typeof v === 'object' && 'compteur' in v) {
     const c = v as { compteur: string; facteur?: number; plus?: number; max?: number };
@@ -570,30 +576,73 @@ function joueursVises(t: Tache, qui: unknown): IdJoueur[] {
 
 // ---------------------------------------------------------------- decks
 
-/** Decks dans lesquels un joueur peut piocher (non vides, deck imposé ou interdit par un effet). */
-export function decksAutorises(e: Etat, j: IdJoueur): Deck[] {
-  const nonVides = DECKS.filter((d) => e.decks[d].length > 0);
-  const surJoueur = e.modificateurs.filter((m) => 'joueur' in m.cible && m.cible.joueur === j);
-  const impose = surJoueur.map((m) => m.effet).find((f) => f.genre === 'imposer_deck') as { deck: Deck } | undefined;
-  if (impose && nonVides.includes(impose.deck)) return [impose.deck];
-  const interdits = surJoueur.flatMap((m) => (m.effet.genre === 'interdire_deck' ? [m.effet.deck] : []));
-  const restants = nonVides.filter((d) => !interdits.includes(d));
-  return restants.length ? restants : nonVides;
+/**
+ * Pile où ce joueur pioche : toujours son propre deck, quel que soit le deck nommé par la carte (« un deck au choix »,
+ * « aléatoire », « le deck Héra »), depuis que chaque joueur construit le sien.
+ */
+export function pileDe(e: Etat, j: IdJoueur, _deck?: Deck): Carte[] {
+  return e.construits.piles[j];
 }
+
+/**
+ * Decks où ce joueur peut piocher ou chercher : son seul deck, nommé par sa divinité, s'il n'est pas vide. Un choix
+ * de deck n'a donc qu'une option, prise d'office. Les decks imposés ou interdits par un effet (Éclipse) n'y changent rien.
+ */
+export function decksNonVides(e: Etat, j: IdJoueur): Deck[] {
+  return e.construits.piles[j].length ? [e.construits.divinites[j]] : [];
+}
+
+/** Decks dans lesquels un joueur peut piocher (voir decksNonVides). */
+export const decksAutorises = decksNonVides;
 
 function choisirDeck(x: Exec, decks: Deck[], consigne: string, joueur?: IdJoueur): Deck | null {
   if (!decks.length) return null;
   return decks[demander(x, { consigne, options: decks.map((deck) => ({ deck })), joueur })];
 }
 
-function piocherDessus(e: Etat, j: IdJoueur, deck: Deck, ev: Evenement[], contexte?: Contexte): Carte | null {
-  const carte = e.decks[deck].shift();
-  if (!carte) return null;
-  e.joueurs[j].main.push(carte);
-  ev.push({ type: 'pioche_effet', joueur: j, deck, carte });
-  if (contexte) contexte.cartesPiochees = [...(contexte.cartesPiochees ?? []), carte.uid];
-  apresPioche(e, j, ev);
-  return carte;
+/**
+ * Pioche d'effet. Scan (règle de Julian du 12/12/2026) s'applique à chaque carte piochée :
+ * le joueur regarde 3 cartes du dessus de son deck (plus 1 par autre source de Scan), en garde 1, et les autres passent
+ * sous le deck. Tous les choix sont demandés sur une copie des decks avant de rien changer : une brique qui attend une
+ * réponse est rejouée depuis le début.
+ */
+function piocherConstruit(x: Exec, joueurs: IdJoueur[], n: number): void {
+  const { e, ev, t } = x;
+  const choix = new Map<IdJoueur, { k: number; regardees: number }[]>();
+  for (const q of joueurs) {
+    const scan = sourcesScanJoueur(e, q);
+    const pile = [...e.construits.piles[q]];
+    const tirages: { k: number; regardees: number }[] = [];
+    for (let i = 0; i < n && pile.length; i++) {
+      const dessus = pile.slice(0, 1 + (scan > 0 ? scan + 1 : 0));
+      const k = dessus.length > 1
+        ? demander(x, { consigne: `Scan : choisissez la carte à garder${n > 1 ? ` (${i + 1} / ${n})` : ''} ; les autres passent sous votre deck.`, options: dessus.map((carte) => ({ carte })), cartes: dessus, joueur: q })
+        : 0;
+      tirages.push({ k, regardees: dessus.length });
+      pile.splice(k, 1);
+      pile.push(...pile.splice(0, dessus.length - 1));
+    }
+    choix.set(q, tirages);
+  }
+  for (const q of joueurs) {
+    const pile = e.construits.piles[q];
+    const deck = e.construits.divinites[q];
+    for (const { k, regardees } of choix.get(q) ?? []) {
+      const [carte] = pile.splice(k, 1);
+      if (!carte) break;
+      pile.push(...pile.splice(0, regardees - 1));
+      e.joueurs[q].main.push(carte);
+      ev.push({ type: 'pioche_effet', joueur: q, deck, carte });
+      t.contexte.cartesPiochees = [...(t.contexte.cartesPiochees ?? []), carte.uid];
+      apresPioche(e, q, ev);
+    }
+  }
+}
+
+/** Sources de Scan d'un joueur (pions et bâtiments). */
+function sourcesScanJoueur(e: Etat, j: IdJoueur): number {
+  return e.pions.filter((p) => p.proprietaire === j && p.motsCles.includes('Scan')).length
+    + e.batiments.filter((b) => b.proprietaire === j && (MODELES.get(b.modele)?.motsCles ?? []).includes('Scan')).length;
 }
 
 /**
@@ -730,6 +779,20 @@ export function consommerReductions(e: Etat, j: IdJoueur, carte: Carte): void {
     && (mod.effet.carte === carte.uid || mod.effet.prochaine)));
 }
 
+/**
+ * Coût en ressources d'un actif (ou d'une capacité payante) : PO et faveurs. Un actif de bâtiment peut coûter moins
+ * cher selon le niveau (dollars_par_niveau, Marché : « payez 5 / 4 / 2 PO »).
+ */
+export function coutCapacite(cap: Capacite, o?: { niveau?: number } | null): Cout {
+  const parNiveau = cap.cout?.dollars_par_niveau;
+  const niveau = Math.max(1, Math.min(3, o?.niveau ?? 1));
+  const dollars = parNiveau?.length ? parNiveau[Math.min(niveau, parNiveau.length) - 1] : cap.cout?.dollars ?? 0;
+  return { dollars, faveurs: { ...(cap.cout?.faveurs ?? {}) } };
+}
+
+/** L'actif ou la capacité a-t-il un coût en PO ou en faveurs ? */
+export const aUnCoutRessources = (cap: Capacite): boolean => !!(cap.cout?.dollars || cap.cout?.faveurs || cap.cout?.dollars_par_niveau?.length);
+
 export function peutPayer(e: Etat, j: IdJoueur, cout: Cout): boolean {
   const r = e.joueurs[j];
   return r.dollars >= cout.dollars && (Object.entries(cout.faveurs) as [Deck, number][]).every(([d, n]) => r.faveurs[d] >= n);
@@ -840,12 +903,12 @@ export function entrerCases(e: Etat, p: Pion, cases: Case[], ev: Evenement[]): v
     if (p.pv <= 0) return;
     // Réponse de Julian (G2) : « perd 1 PV » est une instance de dégâts ordinaire (Bouclier et Blindé s'appliquent).
     if (e.casesInfectees.some((i) => memeCase(i, c)) && !p.types.includes('Corrompu') && !immunise(e, p, 'infection')) {
-      ev.push(infligerInstance(e, { victime: p, montant: 1, source: 'infection', raison: 'infection' }));
+      ev.push(infligerInstance(e, { victime: p, montant: valeurEffet('case-infectee', 'degats', 1), source: 'infection', raison: 'infection' }));
     }
     const piege = e.pieges.find((x) => x.x === c.x && x.y === c.y);
     if (piege) {
       e.pieges = e.pieges.filter((x) => x !== piege);
-      const def = PIEGES[piege.type] ?? { degats: 0 };
+      const def = definitionPiege(piege.type);
       const bonus = auras(e, 'bonus_pieges').filter((a) => a.porteur.proprietaire === piege.proprietaire).reduce((s, a) => s + Number(a.b.valeur ?? 0), 0);
       ev.push({ type: 'piege_declenche', piege: piege.uid, type_piege: piege.type, pion: p.uid, case: { ...c } });
       ev.push(infligerInstance(e, { victime: p, montant: def.degats + bonus, source: piege.uid, raison: 'piege' }));
@@ -955,12 +1018,18 @@ function casesEmplacement(x: Exec, ou: unknown): Case[] {
 const caseLibre = (e: Etat, c: Case) => dansPlateau(c.x, c.y) && !pionEn(e, c.x, c.y) && !estDetruite(e, c.x, c.y);
 
 /** Choisit des cases distinctes parmi une liste. */
-function choisirCases(x: Exec, cases: Case[], nombre: number, consigne: string): Case[] {
+/**
+ * `modele` : ce qui sera posé sur les cases choisies (carte, jeton, ou « piege »). Les cases déjà choisies ne sont pas
+ * encore sur le plateau (la brique est rejouée à chaque réponse) : elles accompagnent la question suivante (`poses`),
+ * pour que l'interface les montre.
+ */
+function choisirCases(x: Exec, cases: Case[], nombre: number, consigne: string, modele?: string, deja: NonNullable<Decision['poses']> = []): Case[] {
   const choisies: Case[] = [];
   for (let i = 0; i < nombre; i++) {
     const restantes = cases.filter((c) => !choisies.some((d) => memeCase(c, d)));
     if (!restantes.length) break;
-    choisies.push(restantes[demander(x, { consigne: `${consigne}${nombre > 1 ? ` (${i + 1} / ${nombre})` : ''}.`, options: restantes.map((c) => ({ case: c })) })]);
+    const poses = modele ? [...deja, ...choisies.map((c) => ({ case: c, modele }))] : deja;
+    choisies.push(restantes[demander(x, { consigne: `${consigne}${nombre > 1 ? ` (${i + 1} / ${nombre})` : ''}.`, options: restantes.map((c) => ({ case: c })), poses })]);
   }
   return choisies;
 }
@@ -1007,7 +1076,7 @@ function invoquerCarte(x: Exec, b: Brique): Ref[] | null {
   const possibles = pile.filter(posable);
   if (!possibles.length) { sansCible(x); return null; }
   const carte = b.choix === 'aleatoire'
-    ? possibles[entier(e, possibles.length)]
+    ? possibles[tirerUneFois(x, possibles.length)] // tiré une seule fois : le choix de la case rejoue la brique
     : possibles[demander(x, { consigne: `Choisissez le pion ${depuisMain ? 'de votre main' : 'de votre cimetière'} à poser.`, options: possibles.map((c) => ({ carte: c })) })];
   const m = MODELES.get(carte.modele)!;
   const cases = casesEmplacement(x, b.destination).filter((d) => casesDu({ ...d, largeur: m.largeur }).every((z) => caseLibre(e, z)));
@@ -1342,10 +1411,6 @@ function executer(x: Exec, b: Brique): Ref[] | null {
         for (const q of joueurs) { e.joueurs[q].dollars += v; ev.push({ type: 'gain', joueur: q, ressource: 'dollars', valeur: v }); }
         return null;
       }
-      if (b.ressource === 'reroll') {
-        for (const q of joueurs) { e.joueurs[q].rerolls += v; ev.push({ type: 'gain', joueur: q, ressource: 'reroll', valeur: v }); }
-        return null;
-      }
       const d = b.deck;
       if (d === 'aleatoire' || d === 'aleatoire_unique') {
         // Faveurs tirées au hasard : chaque faveur séparément (« aleatoire »), ou un seul deck pour toute la valeur
@@ -1381,33 +1446,18 @@ function executer(x: Exec, b: Brique): Ref[] | null {
     }
     case 'piocher': {
       const n = valeur(x, b.nombre ?? 1);
-      for (const q of joueursVises(t, b.joueur)) {
-        const d = b.deck ?? 'choix';
-        let decks: Deck[] = [];
-        if (d === 'tous') decks = DECKS.filter((k) => e.decks[k].length > 0);
-        else if (d === 'aleatoire') decks = [];
-        else if (d === 'choix') {
-          for (let i = 0; i < n; i++) {
-            const c = choisirDeck(x, decksAutorises(e, q), `Choisissez le deck où piocher${n > 1 ? ` (${i + 1} / ${n})` : ''}`, q);
-            if (c) decks.push(c);
-          }
-        } else decks = Array.from({ length: n }, () => d as Deck);
-        if (d === 'aleatoire') {
-          // Deck tiré pour chaque carte, parmi ceux où ce joueur a le droit de piocher (non vides, ni interdits).
-          for (let i = 0; i < n; i++) {
-            const possibles = decksAutorises(e, q);
-            if (possibles.length) piocherDessus(e, q, possibles[entier(e, possibles.length)], ev, t.contexte);
-          }
-        } else for (const deck of decks) piocherDessus(e, q, deck, ev, t.contexte);
-      }
+      // Toujours dans son deck (« 1 carte de chacun des 4 decks » : 4 cartes de son deck) ; avec Scan, chaque carte
+      // piochée par un effet est choisie parmi plusieurs.
+      piocherConstruit(x, joueursVises(t, b.joueur), b.deck === 'tous' ? DECKS.length * n : n);
       return null;
     }
     case 'chercher': {
       const d = b.deck ?? 'choix';
       const autorises = decksAutorises(e, j);
-      const deck = d === 'choix' ? choisirDeck(x, DECKS.filter((k) => e.decks[k].length > 0), 'Choisissez le deck où chercher')
+      const deck = d === 'choix' ? choisirDeck(x, decksNonVides(e, j), 'Choisissez le deck où chercher')
         : d === 'aleatoire' ? (autorises.length ? autorises[tirerUneFois(x, autorises.length)] : null) : d as Deck;
       if (!deck) return null;
+      const pile = pileDe(e, j, deck);
       const filtre = { ...(b.filtre as Record<string, unknown> ?? {}) };
       if (filtre.meme_rarete_que === 'cible_precedente') {
         // Reconstruction : même rareté que le bâtiment détruit par la brique précédente.
@@ -1416,35 +1466,35 @@ function executer(x: Exec, b: Brique): Ref[] | null {
         if (!rarete) { ev.push({ type: 'sans_cible', joueur: j, modele: t.modele }); return null; }
         filtre.rarete = rarete;
       }
-      const i = e.decks[deck].findIndex((c) => carteCorrespond(c, filtre));
+      const i = pile.findIndex((c) => carteCorrespond(c, filtre));
       if (i < 0) { ev.push({ type: 'sans_cible', joueur: j, modele: t.modele }); return null; }
-      if (b.destination === 'pose_gratuite' && MODELES.get(e.decks[deck][i].modele)?.categorie === 'Bâtiment') {
+      if (b.destination === 'pose_gratuite' && MODELES.get(pile[i].modele)?.categorie === 'Bâtiment') {
         // Pose gratuite d'un bâtiment sur un emplacement libre de la rangée, au choix.
         const libres = [0, 1, 2, 3, 4, 5, 6, 7].filter((c) => !e.batiments.some((z) => z.proprietaire === j && z.colonne === c));
         if (!libres.length) { ev.push({ type: 'sans_cible', joueur: j, modele: t.modele }); return null; }
         const col = libres[demander(x, { consigne: 'Choisissez l\'emplacement du bâtiment.', options: libres.map((c) => ({ choix: String(c), libelle: `Colonne ${'ABCDEFGH'[c]}` })) })];
-        const [carte] = e.decks[deck].splice(i, 1);
+        const [carte] = pile.splice(i, 1);
         const pv = Number(MODELES.get(carte.modele)!.pv);
         const bat: Batiment = { uid: uid(e, 'b'), modele: carte.modele, proprietaire: j, colonne: col, niveau: 1, pv, pvMax: pv, pvMaxBase: pv, bonusPv: 0, blessePar: null, carte, actifUtilise: false };
         e.batiments.push(bat);
         ev.push({ type: 'carte_jouee', joueur: j, carte, categorie: 'Bâtiment', batiment: bat.uid });
         return [{ batiment: bat.uid }];
       }
-      const trouvee = MODELES.get(e.decks[deck][i].modele);
+      const trouvee = MODELES.get(pile[i].modele);
       if (b.destination === 'pose_gratuite' && trouvee?.categorie === 'Pion') {
         // Pose gratuite d'un pion : sur une case libre de la zone de déploiement, au choix ; ses effets « à l'arrivée » ont lieu.
         const cases = casesEmplacement(x, 'zone_deploiement').filter((c) => casesDu({ ...c, largeur: trouvee.largeur }).every((z) => caseLibre(e, z)));
         // Sans case de déploiement libre, un actif qui n'a encore rien fait est refusé avant d'être payé (Portail de Rasdanar).
         if (!cases.length) { sansCible(x); return null; }
         const [c] = choisirCases(x, cases, 1, `Choisissez la case de ${trouvee.nom}`);
-        const [carte] = e.decks[deck].splice(i, 1);
+        const [carte] = pile.splice(i, 1);
         const p = creerPion(e, pionDepuisModele(trouvee, j, c, carte));
         ev.push({ type: 'carte_jouee', joueur: j, carte, categorie: 'Pion', pion: p.uid });
         recalculer(e);
         declencher(e, p, 'arrivee', ev);
         return [{ pion: p.uid }];
       }
-      const [carte] = e.decks[deck].splice(i, 1);
+      const [carte] = pile.splice(i, 1);
       e.joueurs[j].main.push(carte);
       ev.push({ type: 'pioche_effet', joueur: j, deck, carte });
       t.contexte.cartesPiochees = [...(t.contexte.cartesPiochees ?? []), carte.uid];
@@ -1484,10 +1534,10 @@ function executer(x: Exec, b: Brique): Ref[] | null {
     }
     case 'regarder_deck': {
       const d = b.deck ?? 'choix';
-      const deck = d === 'choix' ? choisirDeck(x, DECKS.filter((k) => e.decks[k].length > 0), 'Choisissez le deck à regarder') : d as Deck;
+      const deck = d === 'choix' ? choisirDeck(x, decksNonVides(e, j), 'Choisissez le deck à regarder') : d as Deck;
       if (!deck) return null;
-      const n = Math.min(valeur(x, b.nombre ?? 1), e.decks[deck].length);
-      const dessus = e.decks[deck].slice(0, n);
+      const n = Math.min(valeur(x, b.nombre ?? 1), pileDe(e, j, deck).length);
+      const dessus = pileDe(e, j, deck).slice(0, n);
       if (!b.reordonner) {
         demander(x, { consigne: `Les ${n} premières cartes du deck.`, options: [{ choix: 'ok', libelle: 'Continuer' }], cartes: dessus });
         return null;
@@ -1499,20 +1549,26 @@ function executer(x: Exec, b: Brique): Ref[] | null {
         ordre.push(reste[k]);
       }
       ordre.push(...dessus.filter((c) => !ordre.includes(c)));
-      e.decks[deck].splice(0, n, ...ordre);
+      pileDe(e, j, deck).splice(0, n, ...ordre);
       ev.push({ type: 'deck_reordonne', joueur: j, deck, nombre: n });
       return null;
     }
     case 'imposer_deck':
     case 'interdire_deck': {
       // « Choisissez un deck » (Douanière, Interdit, Éclipse) : le lanceur choisit parmi les decks non vides.
-      const deck = b.deck === 'choix' ? choisirDeck(x, DECKS.filter((k) => e.decks[k].length > 0), 'Choisissez le deck') : b.deck as Deck;
+      // Mode « un deck par joueur » : sans effet (decksAutorises ignore un deck imposé ou interdit autre que le sien).
+      const deck = b.deck === 'choix' ? choisirDeck(x, decksNonVides(e, j), 'Choisissez le deck') : b.deck as Deck;
       if (!deck) return sansCible(x);
       for (const q of joueursVises(t, b.joueur)) {
         // « Sa prochaine pioche » (pioches : 1) : jusqu'à la fin du prochain tour de ce joueur.
         const duree = b.duree ?? (b.pioches ? 'fin_de_son_prochain_tour' : undefined);
         ajouterModificateur(x, { joueur: q }, b.brique === 'imposer_deck' ? { genre: 'imposer_deck', deck } : { genre: 'interdire_deck', deck }, duree);
       }
+      return null;
+    }
+    case 'interdire_pioche': {
+      // Interdit : le joueur visé ne fait pas la pioche de son prochain tour (les cartes piochées par un effet restent permises).
+      for (const q of joueursVises(t, b.joueur)) ajouterModificateur(x, { joueur: q }, { genre: 'sans_pioche' }, b.duree ?? (q === j ? 'fin_de_votre_prochain_tour' : 'prochain_tour_adverse'));
       return null;
     }
     case 'modifier_cout': {
@@ -1635,7 +1691,7 @@ function executer(x: Exec, b: Brique): Ref[] | null {
       const n = valeur(x, b.nombre ?? 1);
       // Dans la colonne d'un bâtiment : sur la zone de déploiement du joueur (Puits des engeances).
       const emplacement = casesEmplacement(x, b.ou).filter((c) => b.ou !== 'colonne_batiment' || dansZoneDeploiement(e, j, c.y));
-      const cases = choisirCases(x, emplacement.filter((c) => caseLibre(e, c)), n, `Choisissez la case du jeton ${jeton.nom}`);
+      const cases = choisirCases(x, emplacement.filter((c) => caseLibre(e, c)), n, `Choisissez la case du jeton ${jeton.nom}`, jeton.id);
       const refs: Ref[] = [];
       for (const c of cases) {
         const p = creerPion(e, pionDepuisJeton(jeton, j, c));
@@ -1791,7 +1847,7 @@ function executer(x: Exec, b: Brique): Ref[] | null {
       const n = valeur(x, b.nombre ?? 1);
       const possibles = casesEmplacement(x, b.ou).filter((c) => !dansUneZoneDeploiement(e, c.y) && caseLibre(e, c) && !e.pieges.some((p) => p.x === c.x && p.y === c.y));
       if (!possibles.length) { sansCible(x); return null; }
-      for (const c of choisirCases(x, possibles, n, 'Choisissez la case du piège')) {
+      for (const c of choisirCases(x, possibles, n, 'Choisissez la case du piège', 'piege')) {
         const piege = { uid: uid(e, 'g'), proprietaire: j, x: c.x, y: c.y, type: String(b.piege), source: t.modele };
         e.pieges.push(piege);
         ev.push({ type: 'piege_pose', joueur: j, piege: piege.uid, case: { ...c } });
@@ -1827,8 +1883,8 @@ function executer(x: Exec, b: Brique): Ref[] | null {
       if (!o) return cibles;
       const actifs = actifsDe(o);
       const cap = actifs[actifs.length > 1 ? demander(x, { consigne: 'Choisissez l\'actif.', options: actifs.map((_, i) => ({ choix: String(i), libelle: `Actif ${i + 1}` })) }) : 0];
-      if (b.payer_cout && (cap.cout?.dollars || cap.cout?.faveurs)) {
-        const cout = { dollars: cap.cout.dollars ?? 0, faveurs: cap.cout.faveurs ?? {} };
+      if (b.payer_cout && aUnCoutRessources(cap)) {
+        const cout = coutCapacite(cap, o);
         if (!peutPayer(e, j, cout)) { if (!t.engage) throw new ErreurRegle('Ressources insuffisantes pour cet actif.'); return cibles; }
         payer(e, j, cout);
       }

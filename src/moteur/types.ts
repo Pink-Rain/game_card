@@ -37,7 +37,11 @@ export interface Capacite {
   declencheur: string;
   effets: Brique[];
   /** faveurs_x : X faveurs de ce deck au choix du joueur, entre x_min (0 par défaut) et x_max (sans plafond par défaut). */
-  cout?: { dollars?: number; faveurs?: Partial<Record<Deck, number>>; faveurs_x?: Deck; x_min?: number; x_max?: number; effets?: Brique[] };
+  cout?: {
+    dollars?: number; faveurs?: Partial<Record<Deck, number>>; faveurs_x?: Deck; x_min?: number; x_max?: number; effets?: Brique[];
+    /** Coût en PO d'un actif de bâtiment selon son niveau (Marché : « payez 5 / 4 / 2 PO »), à la place de dollars. */
+    dollars_par_niveau?: number[];
+  };
   condition?: Record<string, unknown>;
   limite_par_tour?: number;
   /** Actif : nombre d'utilisations par tour pour ce pion ou ce bâtiment (1 par défaut ; 2 = « une fois supplémentaire »). */
@@ -101,14 +105,8 @@ export interface ModeleJeton {
   ambiance: string;
 }
 
-/**
- * Un exemplaire de carte (dans un deck, une main ou un cimetière).
- * origine : le deck où la carte a été mise à la création de la partie, donc celui où elle sera piochée (une carte ne
- * change jamais de deck). Pour une carte universelle, c'est le deck qui la contient. Absente pour une carte qui ne
- * vient d'aucun deck (bac à sable, tests) et dans les parties sauvegardées avant ce champ. Elle ne dit rien de plus
- * que ce deck, que l'adversaire a vu au moment de la pioche : elle sert au dos des cartes de la main (vue.ts).
- */
-export interface Carte { uid: string; modele: string; origine?: Deck }
+/** Un exemplaire de carte (dans un deck, une main ou un cimetière). */
+export interface Carte { uid: string; modele: string }
 
 /** Caractéristiques propres d'un pion, effets permanents compris ; les auras et effets temporaires s'y ajoutent. */
 export interface StatsBase {
@@ -169,6 +167,8 @@ export interface Pion {
   deplacementsBonus?: number;
   /** Case où il se trouvait au début du dernier tour de son propriétaire (Archiviste chrono). */
   caseDebutTour?: Case | null;
+  /** Tour (compté par tour de joueur) où il est arrivé en jeu : condition « tours_depuis_arrivee_min » (Désespoir). */
+  arriveTour?: number;
   /** Bâtiment devenu pion (Éveil des pierres) : son niveau, pour sa production et ses capacités. */
   niveau?: 1 | 2 | 3;
   /** Pion allié abrité dans ce pion (Tour de siège) : il n'est plus sur le plateau et suit la Tour. */
@@ -219,6 +219,8 @@ export type EffetTemporaire =
   | { genre: 'capacite'; capacite: Capacite; restants: number | null; /** Capacité copiée devenue celle du pion : perdue comme celles de sa carte s'il est réduit au silence. */ propre?: boolean }
   | { genre: 'imposer_deck'; deck: Deck }
   | { genre: 'interdire_deck'; deck: Deck }
+  /** Interdit : ce joueur ne fait pas la pioche de son tour. */
+  | { genre: 'sans_pioche' }
   | { genre: 'reduction'; carte: string | null; prochaine: boolean; valeur: number | 'gratuit'; monnaie: 'faveurs' | 'toutes' | 'dollars'; deck?: string }
   /** Pacte de sang : les dégâts que subit ce pion sont subis à sa place par le pion « vers ». */
   | { genre: 'redirection'; vers: string }
@@ -306,6 +308,11 @@ export interface Decision {
   cartes?: Carte[];
   /** Le joueur peut refuser (index -1). */
   facultatif: boolean;
+  /**
+   * Ce que ce même effet a déjà placé et que le plateau ne montre pas encore (les cases d'une invocation de plusieurs
+   * pions sont toutes choisies avant qu'aucun n'arrive) : `modele` est une carte, un jeton, ou « piege ».
+   */
+  poses?: { case: Case; modele: string }[];
   /** Choix secret (où est le vrai Leopold) : ni la question ni la réponse ne sont montrées à l'adversaire (vue.ts). */
   secret?: boolean;
 }
@@ -315,13 +322,11 @@ export interface EtatJoueur {
   cimetiere: Carte[];
   dollars: number;
   faveurs: Record<Deck, number>;
-  /** Relances de la pioche (« reroll », nom provisoire) : ressource cumulable, dépensée pendant le choix des cartes. */
-  rerolls: number;
 }
 
 export type Phase =
   | 'placement'      // chaque joueur place ses deux Empereurs
-  | 'pioche_depart'  // main de départ
+  | 'pioche_depart'  // main de départ : mulligan
   | 'pioche'         // phase 1 (tour par phases seulement)
   | 'production'     // phase 2 : choix des faveurs produites quand un bâtiment en propose plusieurs
   | 'jeu'            // phase 3 ; en tour libre, tout le tour : pioche, cartes, déplacements, attaques et actifs
@@ -335,8 +340,7 @@ export interface OptionsRegles {
   riposteSiMort: boolean;
   /** Une case détruite bloque-t-elle la ligne de tir (décision 2) ? */
   caseDetruiteBloqueTir: boolean;
-  /** Main de départ : pioches normales (décision 3) ou carte du dessus. */
-  piocheDepart: 'normale' | 'dessus';
+  /** Cartes de la main de départ (5). */
   cartesDepart: number;
   /** Chrono par tour en secondes, null = désactivé (décision 4). Appliqué par l'interface ou le serveur, pas par le moteur. */
   chronoSecondes: number | null;
@@ -348,6 +352,7 @@ export interface OptionsRegles {
   gainParTour: number;
   deplacementsParTour: number;
   tailleMainMax: number;
+  /** Cartes piochées à la pioche du tour (1) ; Scan en fait regarder davantage (voir cartesAPiocher). */
   cartesRegardees: number;
   rangeesDeploiement: number;
   coutAmelioration: { 2: number; 3: number };
@@ -360,14 +365,6 @@ export interface OptionsRegles {
   tourLibre: boolean;
   /** Tour libre : la pioche du tour se fait avant toute autre action (demande de Julian du 10/12/2026). */
   piocheAvantTout: boolean;
-  /** Faveurs du deck choisi gagnées à chaque pioche (pioche du tour). */
-  faveurALaPioche: number;
-  /** Ces faveurs se gagnent aussi aux pioches de la main de départ (demande de Julian du 10/12/2026). */
-  faveurMainDepart: boolean;
-  /** Relances (« reroll ») de chaque joueur au début de la partie, utilisables dès la main de départ. */
-  rerollsDepart: number;
-  /** Main de départ : chaque joueur fait toutes ses pioches d'un coup, le premier joueur d'abord (sinon à tour de rôle). */
-  piocheDepartALaSuite: boolean;
   /**
    * Actifs utilisables par tour (demande de Julian du 10/12/2026) : un seul actif de pion et un seul actif de bâtiment
    * par tour, tous pions et tous bâtiments confondus. null = pas de limite (un actif par pion et par bâtiment).
@@ -402,6 +399,23 @@ export interface OptionsRegles {
    * l'autre comptent, et la récompense va à celui qui joue la dernière ; null = pas de quêtes.
    */
   quetes: 'joueur' | 'commune' | null;
+  /**
+   * Le deck de chaque joueur (ses cartes, un id de modèle par exemplaire, et la divinité choisie à sa création),
+   * obligatoire pour créer une partie : depuis le 12/12/2026 au soir, chaque joueur construit son deck et ne pioche que
+   * dans le sien ; « un deck au choix », « un deck aléatoire » ou « le deck Héra » désignent toujours son propre deck.
+   * (Le jeu à 4 decks partagés a été retiré à la demande de Julian.)
+   */
+  decksConstruits: [DeckConstruit, DeckConstruit] | null;
+  /** Chaque joueur peut une fois remplacer les cartes de sa main de départ qu'il veut. */
+  mulligan: boolean;
+  /** Nombre de cartes d'un deck, au moins et au plus (60 exactement depuis le 13/12/2026 ; de 60 à 80 auparavant). */
+  tailleDeck: { min: number; max: number };
+  /** Exemplaires d'une même carte permis dans un deck, selon sa rareté. */
+  exemplairesParRarete: Record<string, number>;
+  /** Faveurs de la divinité du deck gagnées au début de chaque tour. */
+  faveurDiviniteParTour: number;
+  /** Dégâts infligés à chacun de ses Empereurs au début de son tour quand son deck est vide (0 = pas de fatigue). */
+  fatigue: number;
 }
 
 /** Avancement d'une quête dans une partie (son modèle est dans src/moteur/quetes.ts). */
@@ -414,6 +428,24 @@ export interface EtatQuete {
   terminee: [boolean, boolean];
 }
 
+/**
+ * Le deck d'un joueur : ses cartes et la divinité choisie à sa création. Un deck libre (outil de test du 12/12/2026,
+ * retiré de la page à l'étape 5) échappe aux limites de taille et d'exemplaires ; le moteur l'accepte encore pour
+ * rouvrir les parties sauvegardées avant, mais le serveur n'en reçoit plus.
+ */
+export interface DeckConstruit {
+  cartes: string[]; divinite: Deck; nom?: string; libre?: boolean;
+  /** D'où vient le deck, pour que la page le retrouve dans son sélecteur : « depart:<id> » ou « mien:<id> » (étape 5). */
+  ref?: string;
+}
+
+/**
+ * Decks en jeu : piles (index 0 = carte du dessus), divinité choisie pour chaque deck (elle donne 1 faveur par tour,
+ * nomme le deck dans les pioches et les événements, et donne le dos de ses cartes) et joueurs qui n'ont pas encore
+ * décidé de leur mulligan.
+ */
+export interface EtatDecksConstruits { piles: [Carte[], Carte[]]; divinites: [Deck, Deck]; mulligan: [boolean, boolean] }
+
 export interface Pioche { joueur: IdJoueur; deck: Deck; cartes: Carte[] }
 
 export interface ProductionEnAttente { batiment: string; valeur: number; decks: Deck[] }
@@ -421,7 +453,8 @@ export interface ProductionEnAttente { batiment: string; valeur: number; decks: 
 export interface Resultat { vainqueur: IdJoueur | null; raison: string }
 
 export interface Etat {
-  version: 1;
+  /** 2 depuis le jeu en decks construits seul (12/12/2026 au soir) : une partie sauvegardée avant ne se rejoue plus. */
+  version: 2;
   options: OptionsRegles;
   graine: number;
   /** État du générateur aléatoire (entier non signé 32 bits). */
@@ -430,12 +463,10 @@ export interface Etat {
   joueurActif: IdJoueur;
   premierJoueur: IdJoueur;
   phase: Phase;
-  /** Index 0 = carte du dessus. */
-  decks: Record<Deck, Carte[]>;
+  /** Pioche en cours : avec Scan, cartes regardées parmi lesquelles le joueur garde celle de son choix. */
   pioche: Pioche | null;
   /** Tour libre : la pioche du tour a-t-elle été faite ? */
   piocheFaite: boolean;
-  piochesDepartRestantes: [number, number];
   empereursPlaces: [boolean, boolean];
   productionEnAttente: ProductionEnAttente[];
   pions: Pion[];
@@ -469,6 +500,8 @@ export interface Etat {
   marionnettes?: { lanceur: IdJoueur; tour: number; fini: boolean } | null;
   /** Avancement des quêtes entamées, par id de quête (option quetes). */
   quetes?: Record<string, EtatQuete>;
+  /** Decks des deux joueurs (option decksConstruits). */
+  construits: EtatDecksConstruits;
   resultat: Resultat | null;
   prochainUid: number;
   /** Toutes les actions appliquées depuis la création : avec la graine et les options, elles suffisent à rejouer la partie. */
@@ -481,10 +514,9 @@ export type CibleAttaque = { pion: string } | { batiment: string };
 
 export type Action =
   | { type: 'placer_empereurs'; joueur: IdJoueur; vrai: Case; faux: Case }
-  | { type: 'choisir_deck'; joueur: IdJoueur; deck: Deck }
+  /** Pioche du tour, dans son deck : la carte va dans la main, ou, avec Scan, le joueur la choisit (garder_carte). */
+  | { type: 'piocher'; joueur: IdJoueur }
   | { type: 'garder_carte'; joueur: IdJoueur; index: number }
-  /** Relance (« reroll ») : les cartes regardées retournent sous le deck et autant de nouvelles sont tirées. */
-  | { type: 'relancer'; joueur: IdJoueur }
   | { type: 'choisir_production'; joueur: IdJoueur; batiment: string; deck: Deck }
   | { type: 'jouer_carte'; joueur: IdJoueur; carte: string; case?: Case; colonne?: number; x?: number }
   | { type: 'ameliorer'; joueur: IdJoueur; batiment: string }
@@ -494,6 +526,8 @@ export type Action =
   | { type: 'choisir'; joueur: IdJoueur; option: number }
   | { type: 'passer'; joueur: IdJoueur }
   | { type: 'defausser'; joueur: IdJoueur; cartes: string[] }
+  /** Mode « un deck par joueur » : les cartes de la main de départ à remplacer (aucune : garder sa main). */
+  | { type: 'mulligan'; joueur: IdJoueur; cartes: string[] }
   | { type: 'abandonner'; joueur: IdJoueur }
   /** Bac à sable (option bacASable) : ordre de test, permis à tout moment et à chaque joueur. */
   | { type: 'bac_a_sable'; joueur: IdJoueur; ordre: OrdreBacASable };
@@ -502,7 +536,7 @@ export type Action =
 export type OrdreBacASable =
   | { op: 'poser'; modele: string; pour: IdJoueur; case?: Case; colonne?: number; arrivee?: boolean }
   | { op: 'main'; modele: string; pour: IdJoueur }
-  | { op: 'ressources'; pour: IdJoueur; dollars?: number; faveurs?: Partial<Record<Deck, number>>; rerolls?: number }
+  | { op: 'ressources'; pour: IdJoueur; dollars?: number; faveurs?: Partial<Record<Deck, number>> }
   | { op: 'retirer'; cible: string }
   | { op: 'pv'; cible: string; pv: number }
   | { op: 'niveau'; batiment: string; niveau: 1 | 2 | 3 };
@@ -514,8 +548,7 @@ export type Evenement =
   | { type: 'cartes_regardees'; joueur: IdJoueur; deck: Deck; nombre: number }
   | { type: 'carte_gardee'; joueur: IdJoueur; deck: Deck; carte: Carte }
   | { type: 'debut_tour'; joueur: IdJoueur; tour: number }
-  | { type: 'gain'; joueur: IdJoueur; ressource: 'dollars' | 'reroll' | Deck; valeur: number; source?: string }
-  | { type: 'relance'; joueur: IdJoueur; deck: Deck; nombre: number }
+  | { type: 'gain'; joueur: IdJoueur; ressource: 'dollars' | Deck; valeur: number; source?: string }
   | { type: 'phase'; phase: Phase }
   | { type: 'carte_jouee'; joueur: IdJoueur; carte: Carte; categorie: Categorie; pion?: string; batiment?: string }
   /** Quêtes : la quête apparaît aux deux joueurs ; une de ses cartes vient d'être jouée ; elle est terminée et ses cartes Récompense vont en main. */
@@ -556,9 +589,12 @@ export type Evenement =
   | { type: 'abri'; pion: string; tour: string; entre: boolean }
   | { type: 'controle'; joueur: IdJoueur; tour: number }
   | { type: 'eveil'; batiment: string; pion: string }
-  | { type: 'degats'; victime: string; montant: number; source: string; raison: 'attaque' | 'explosion' | 'riposte' | 'effet' | 'piege' | 'infection'; annule?: 'Bouclier' | 'Immunité'; reduit?: 'Blindé'; redirige?: string }
+  | { type: 'degats'; victime: string; montant: number; source: string; raison: 'attaque' | 'explosion' | 'riposte' | 'effet' | 'piege' | 'infection' | 'fatigue'; annule?: 'Bouclier' | 'Immunité'; reduit?: 'Blindé'; redirige?: string }
   | { type: 'elimination'; victime: string; modele: string; proprietaire: IdJoueur; batiment?: boolean }
   | { type: 'defausse'; joueur: IdJoueur; cartes: Carte[] }
+  /** Mode « un deck par joueur » : main de départ distribuée, puis mulligan (cartes rendues et reçues). */
+  | { type: 'main_depart'; joueur: IdJoueur; cartes: Carte[] }
+  | { type: 'mulligan'; joueur: IdJoueur; rendues: Carte[]; recues: Carte[] }
   | { type: 'fin_tour'; joueur: IdJoueur }
   | { type: 'fin_partie'; resultat: Resultat }
   | { type: 'bac_a_sable'; joueur: IdJoueur; ordre: OrdreBacASable };

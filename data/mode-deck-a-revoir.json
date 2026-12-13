@@ -1,0 +1,36 @@
+{
+  "_lisezmoi": "Cartes à revoir pour le mode « un deck par joueur » (docs/mode-deck-par-joueur.md) : pour chaque carte, le groupe, la raison et une piste. Liste vide depuis le 12/12/2026 au soir : Julian a revu toutes les cartes dans l'atelier (« toutes sont maintenant compatibles »). Les groupes restent, pour une carte à revoir plus tard. Écrite par Claude, montrée dans l'atelier.",
+  "groupes": [
+    {
+      "id": "sans-effet",
+      "titre": "Sans effet dans ce mode",
+      "explication": "Elles agissent sur le choix du deck à la pioche, qui n'existe plus : elles se jouent encore, mais ne font rien. Il faut leur donner un autre effet, ou les réserver au mode à 4 decks."
+    },
+    {
+      "id": "texte",
+      "titre": "Texte à réécrire",
+      "explication": "« Deck au choix », « deck aléatoire », « chacun des 4 decks » : le moteur les fait déjà piocher dans le deck du joueur, seul le texte doit changer."
+    },
+    {
+      "id": "affaiblie",
+      "titre": "Affaiblies : faveurs aléatoires",
+      "explication": "Une partie des faveurs tombe dans des divinités qu'on ne joue pas. Réécriture possible : « faveurs de la divinité de votre choix ». Ce sont aussi, avec les bâtiments à deux divinités, les seuls moyens de payer un deck à plusieurs divinités."
+    },
+    {
+      "id": "sens-change",
+      "titre": "Scan et Prière : moins utiles",
+      "explication": "Avec la pioche d'une seule carte, Scan fait regarder 2 cartes et une Prière remplace la carte piochée : ces cartes rapportent moins qu'avec la pioche de 3 cartes."
+    },
+    {
+      "id": "plusieurs-divinites",
+      "titre": "Coût de trois divinités",
+      "explication": "Avec 1 faveur par tour de la seule divinité choisie, une carte qui demande trois sortes de faveurs ne se paie qu'avec des bâtiments à deux divinités ou des faveurs aléatoires : elle sort très tard, ou jamais."
+    },
+    {
+      "id": "plus-fortes",
+      "titre": "Plus fortes dans un deck construit",
+      "explication": "Le joueur choisit ses cartes et en met jusqu'à 3 (commune), 2 (rare) ou 1 (épique), universelles comprises : une carte trop forte sort à coup sûr, plusieurs fois, et l'adversaire ne peut plus la lui « voler » dans un deck partagé."
+    }
+  ],
+  "cartes": []
+}

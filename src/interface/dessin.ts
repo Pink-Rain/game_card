@@ -265,13 +265,6 @@ export function piece(cx: number, cy: number, r: number, n: string | number): st
   return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#e-piece)" stroke="#5a3e12"/><circle cx="${cx}" cy="${cy}" r="${n2(r * 0.78)}" fill="none" stroke="#f3dc9a" stroke-opacity=".7" stroke-width=".8" stroke-dasharray="1.2 1.4"/>${chiffre(cx, cy, n, r * 1.05, '#3a2508')}`;
 }
 
-/** Jeton de Prière (ex-relance) : médaillon d'étain et flèche circulaire (absent de la charte, composé avec ses matières). */
-export function relance(cx: number, cy: number, r: number, n: string | number | null = null): string {
-  const k = r / 16;
-  const fleche = `<g transform="translate(${cx} ${cy}) scale(${n2(k)})" opacity="${n === null ? 1 : 0.4}"><path d="M0 -9.5 A9.5 9.5 0 1 1 -8.2 -4.8" fill="none" stroke="${ENCRE}" stroke-width="2.6" stroke-linecap="round"/><path d="M-12.6 -7.6 L-5.6 -8.6 L-7 -1.4Z" fill="${ENCRE}"/></g>`;
-  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#e-etain)" stroke="${ENCRE}"/><circle cx="${cx}" cy="${cy}" r="${n2(r * 0.8)}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width=".7"/>${fleche}${n === null ? '' : chiffre(cx, cy, n, r * 1.05, ENCRE)}`;
-}
-
 const GEMMES: Record<string, string> = {
   Commun: `<circle cx="20" cy="20" r="11" fill="url(#e-etain)" stroke="${ENCRE}" stroke-width="1.4"/><ellipse cx="16.5" cy="15.5" rx="4" ry="2.6" fill="#fff" opacity=".35"/>`,
   Rare: `<path d="M20 5 L33 20 L20 35 L7 20Z" fill="url(#e-argent)" stroke="${ENCRE}" stroke-width="1.4"/><path d="M20 5 L20 35 M7 20 L33 20" stroke="${ENCRE}" stroke-opacity=".35" stroke-width=".8"/><path d="M20 5 L26 20 L20 35 L14 20Z" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".8"/>`,
@@ -549,8 +542,15 @@ export function iconeQuete(classe = 'icone-quete'): string {
 
 // ---------------------------------------------------------------- pastilles des ressources
 
-/** Ressource en pastille (barre des joueurs, coûts dans un bouton) : sceau d'une divinité, Pièce d'Or ou Prière. */
-export function iconeRessource(genre: Deck | 'dollars' | 'rerolls', n: string | number | null = null, classe = 'icone-ressource'): string {
-  const dessin = genre === 'dollars' ? piece(20, 20, 17, n ?? '') : genre === 'rerolls' ? relance(20, 20, 17, n) : sceau(20, 20, 17, genre, n ?? '');
+/** Ressource en pastille (barre des joueurs, coûts dans un bouton) : sceau d'une divinité ou Pièce d'Or. */
+export function iconeRessource(genre: Deck | 'dollars', n: string | number | null = null, classe = 'icone-ressource'): string {
+  const dessin = genre === 'dollars' ? piece(20, 20, 17, n ?? '') : sceau(20, 20, 17, genre, n ?? '');
   return svg('0 0 40 40', dessin, classe);
 }
+
+// ---------------------------------------------------------------- marques des cases du plateau
+
+/** Case infectée : trois cercles de spores (couleur donnée par la classe marque-infection). */
+export const MARQUE_INFECTION = '<svg class="marque-infection" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="6.4" r="3.6"/><circle cx="6.2" cy="12.6" r="3.6"/><circle cx="13.8" cy="12.6" r="3.6"/></g><circle cx="10" cy="10.6" r="1.6" fill="currentColor"/></svg>';
+/** Piège : une étoile à huit branches (classe marque-piege). */
+export const MARQUE_PIEGE = '<svg class="marque-piege" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 L12 7.2 L18 5 L14.4 10 L18 15 L12 12.8 L10 18.5 L8 12.8 L2 15 L5.6 10 L2 5 L8 7.2Z" fill="currentColor"/></svg>';

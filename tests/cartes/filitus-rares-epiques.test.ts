@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { modele } from '../../src/moteur/cartes.ts';
 import { pionEn } from '../../src/moteur/geometrie.ts';
 import {
-  appliquer, casesDePose, ciblesPossibles, coutCarte, decksAutorises, deplacementsPossibles, joueurAttendu, raisonNePeutPasActiver,
+  appliquer, casesDePose, ciblesPossibles, coutCarte, deplacementsPossibles, joueurAttendu, raisonNePeutPasActiver,
 } from '../../src/moteur/partie.ts';
 import { ErreurRegle } from '../../src/moteur/types.ts';
 import type { Action, Carte, Etat, IdJoueur } from '../../src/moteur/types.ts';
-import { appliquerEffets, donnerCarte, fixerStats, jouer, jouerAvec, option, pion, poser, poserBatiment, positionVide } from '../aide.ts';
+import { appliquerEffets, choisir, donnerCarte, fixerStats, jouer, jouerAvec, option, pion, poser, poserBatiment, positionVide } from '../aide.ts';
 
 const erreur = (etat: Etat, action: Action) => expect(() => appliquer(etat, action)).toThrow(ErreurRegle);
 
@@ -25,7 +25,7 @@ function passerJusqua(e: Etat, phase: Etat['phase'], joueur: IdJoueur): Etat {
     const j = joueurAttendu(e);
     if (e.decision) throw new Error(`Choix inattendu : ${e.decision.consigne}`);
     if (e.phase === 'pioche') {
-      if (!e.pioche) e = jouer(e, { type: 'choisir_deck', joueur: j, deck: decksAutorises(e, j)[0] });
+      if (!e.pioche) e = jouer(e, { type: 'piocher', joueur: j });
       else e = jouer(e, { type: 'garder_carte', joueur: j, index: 0 });
     } else if (e.phase === 'production') {
       const p = e.productionEnAttente[0];
@@ -45,7 +45,7 @@ function jusquaProduction(e: Etat): Etat {
   for (let garde = 0; garde < 40 && !(e.phase === 'production' && e.joueurActif === 0); garde++) {
     const j = joueurAttendu(e);
     if (e.phase === 'pioche') {
-      if (!e.pioche) e = jouer(e, { type: 'choisir_deck', joueur: j, deck: decksAutorises(e, j)[0] });
+      if (!e.pioche) e = jouer(e, { type: 'piocher', joueur: j });
       else e = jouer(e, { type: 'garder_carte', joueur: j, index: 0 });
     } else e = jouer(e, { type: 'passer', joueur: j });
   }
@@ -156,11 +156,9 @@ describe('Cartes rares de Filitus', () => {
     g1.pv = 2; g2.pv = 2; ennemi.pv = 2;
     expect(modele('filitus-abbesse-de-filitus')).toMatchObject({ atk: 1, pv: 5 });
     const taille = e.joueurs[0].main.length;
-    const dessus = e.decks.renanda[0];
+    const dessus = e.construits.piles[0][0]!;
     e = jouer(e, { type: 'activer', joueur: 0, source: g1.uid });
     expect(pion(e, g1.uid)!.pv).toBe(4);
-    expect(e.decision?.joueur).toBe(0); // choix du deck
-    e = repondre(e, { deck: 'renanda' });
     expect(e.joueurs[0].main).toHaveLength(taille + 1);
     expect(e.joueurs[0].main.at(-1)).toEqual(dessus);
     // Deuxième soin du même tour : pas de pioche.
@@ -270,7 +268,7 @@ describe('Cartes rares de Filitus', () => {
     expect(e.decision).toBeNull();
     // Le lanceur peut encore jouer un sort ce tour-ci.
     const sort0 = donnerCarte(e, 0, 'filitus-moisson');
-    e = jouer(e, { type: 'jouer_carte', joueur: 0, carte: sort0 });
+    e = choisir(jouer(e, { type: 'jouer_carte', joueur: 0, carte: sort0 }), 0); // Floraison : divinité des faveurs
     // Tour adverse : sorts interdits, pions permis.
     e = passerJusqua(e, 'jeu', 1);
     e.joueurs[1].faveurs.filitus = 3;
@@ -281,7 +279,7 @@ describe('Cartes rares de Filitus', () => {
     // Au tour adverse suivant, l'interdiction a pris fin.
     e = passerJusqua(passerJusqua(e, 'jeu', 0), 'jeu', 1);
     e.joueurs[1].faveurs.filitus = 2;
-    e = jouer(e, { type: 'jouer_carte', joueur: 1, carte: sort });
+    e = choisir(jouer(e, { type: 'jouer_carte', joueur: 1, carte: sort }), 0);
     expect(e.joueurs[1].cimetiere.map((c) => c.uid)).toContain(sort);
   });
 
@@ -369,33 +367,6 @@ describe('Cartes rares de Filitus', () => {
     expect(pion(f, emp2.uid)).toMatchObject({ x: 4, y: 4 });
   });
 
-  it("filitus-paix-de-filitus (L'ère de Filitus) : pendant 2 tours globaux (4 tours de joueur), les joueurs doivent piocher dans le deck Filitus", () => {
-    let e = positionVide('jeu');
-    const uid = donnerCarte(e, 0, 'filitus-paix-de-filitus');
-    e.joueurs[0].faveurs.filitus = 2;
-    e = jouer(e, { type: 'jouer_carte', joueur: 0, carte: uid });
-    expect(e.joueurs[0].faveurs.filitus).toBe(0);
-    // Tour de l'adversaire : Filitus imposé.
-    e = passerJusqua(e, 'pioche', 1);
-    erreur(e, { type: 'choisir_deck', joueur: 1, deck: 'hera' });
-    e = jouer(e, { type: 'choisir_deck', joueur: 1, deck: 'filitus' }, { type: 'garder_carte', joueur: 1, index: 0 });
-    // Puis le vôtre.
-    e = passerJusqua(e, 'pioche', 0);
-    erreur(e, { type: 'choisir_deck', joueur: 0, deck: 'hera' });
-    e = jouer(e, { type: 'choisir_deck', joueur: 0, deck: 'filitus' }, { type: 'garder_carte', joueur: 0, index: 0 });
-    // Réponse de Julian : un tour est un tour global (vous + l'adversaire) ; le deuxième tour global est encore imposé.
-    for (const j of [1, 0] as const) {
-      e = passerJusqua(e, 'pioche', j);
-      erreur(e, { type: 'choisir_deck', joueur: j, deck: 'hera' });
-      e = jouer(e, { type: 'choisir_deck', joueur: j, deck: 'filitus' }, { type: 'garder_carte', joueur: j, index: 0 });
-    }
-    // Ensuite, pioche libre.
-    e = passerJusqua(e, 'pioche', 1);
-    expect(decksAutorises(e, 1)).toContain('hera');
-    e = jouer(e, { type: 'choisir_deck', joueur: 1, deck: 'hera' });
-    expect(e.pioche).not.toBeNull();
-  });
-
   // ------------------------------------------------------------------ bâtiments
 
   it('filitus-bosquet-sacre (Premier Arbre) : produit 1 / 2 / 3 faveurs Filitus ; actif, payez 3 faveurs pour un jeton Arbre sur votre moitié du plateau', () => {
@@ -426,15 +397,14 @@ describe('Cartes rares de Filitus', () => {
     e = passerJusqua(passerJusqua(e, 'jeu', 1), 'jeu', 0);
     expect(e.joueurs[0].dollars).toBe(avant + 1 + 3);
     e = passerJusqua(e, 'actifs', 0);
-    e.decks.filitus = [carte('f1', 'filitus-chevalier'), carte('f2', 'filitus-hospice-de-filitus'), carte('f3', 'filitus-jardin-du-cloitre')];
+    e.construits.piles[0] = [carte('f1', 'filitus-chevalier'), carte('f2', 'filitus-hospice-de-filitus'), carte('f3', 'filitus-jardin-du-cloitre')];
     e.joueurs[0].dollars = 2;
     erreur(e, { type: 'activer', joueur: 0, source: m.uid });
     e.joueurs[0].dollars = 4;
     e = jouer(e, { type: 'activer', joueur: 0, source: m.uid });
-    e = repondre(e, { deck: 'filitus' });
     expect(e.joueurs[0].dollars).toBe(1);
     expect(e.joueurs[0].main.at(-1)).toEqual(carte('f2', 'filitus-hospice-de-filitus'));
-    expect(e.decks.filitus.map((c) => c.uid)).toEqual(['f1', 'f3']);
+    expect(e.construits.piles[0].map((c) => c.uid)).toEqual(['f1', 'f3']);
   });
 
   it('filitus-archives-du-cloitre (Mer des Hommes) : produit 1 / 2 / 3 faveurs Filitus ou Khim Tay ; actif, défaussez une carte pour en faire défausser une au hasard à votre adversaire', () => {
@@ -697,30 +667,6 @@ describe('Cartes épiques de Filitus', () => {
     const g = poser(e, 'filitus-guerrier', 1, 5, 6);
     e = jouer(e, { type: 'attaquer', joueur: 1, pion: g.uid, cible: { pion: h.uid } });
     expect(pion(e, h.uid)!.pv).toBe(9);
-  });
-
-  it('filitus-reliquaire-vivant (Constante Desäng) : Camouflage ; actif, gagnez 1 ou 2 faveurs de chacun des 4 decks', () => {
-    const tirages = new Set<string>();
-    for (const hasard of [1, 2, 3, 4, 5, 6]) {
-      let e = positionVide('actifs');
-      e.hasard = hasard;
-      const r = poser(e, 'filitus-reliquaire-vivant', 0, 3, 1);
-      expect(r).toMatchObject({ atk: 2, pv: 2 });
-      expect(r.motsCles).toContain('Camouflage');
-      e.joueurs[0].faveurs = { khim_tay: 0, hera: 0, filitus: 0, renanda: 0 };
-      e = jouer(e, { type: 'activer', joueur: 0, source: r.uid });
-      expect(e.decision).toBeNull();
-      for (const n of Object.values(e.joueurs[0].faveurs)) expect([1, 2]).toContain(n); // un tirage par deck
-      tirages.add(JSON.stringify(e.joueurs[0].faveurs));
-    }
-    expect(tirages.size).toBeGreaterThan(1);
-    // Camouflage : un sort adverse ne peut pas la cibler.
-    const e = positionVide('jeu');
-    poser(e, 'filitus-reliquaire-vivant', 0, 3, 1);
-    e.joueurActif = 1;
-    const veille = donnerCarte(e, 1, 'filitus-veille-sacree');
-    e.joueurs[1].faveurs.filitus = 1;
-    erreur(e, { type: 'jouer_carte', joueur: 1, carte: veille });
   });
 
   it("filitus-paladin-de-l-aube (Ahvaïn) : Bouclier, Rapide ; se soigne entièrement chaque fois qu'il élimine un pion", () => {
