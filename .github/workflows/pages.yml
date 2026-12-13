@@ -1,12 +1,11 @@
-# Construit la page du jeu (npm run build → dist/) et la publie sur GitHub Pages.
-# GitHub Pages ne sert que des fichiers statiques. Depuis les comptes (13/12/2026), la page
-# s'ouvre sur « Se connecter » et tout passe par le serveur Node : ici, on ne dépasse
-# plus l'écran de connexion (voir README.md, « Voir le site »).
+# Construit la version de démonstration du jeu (npm run build:demo → dist/) et la publie
+# sur GitHub Pages. Pages ne sert que des fichiers : le serveur du jeu tourne alors dans le
+# navigateur (src/demo/), connecté d'office en « Invité » (voir README.md, « Voir le site »).
 name: Publier sur GitHub Pages
 
 on:
   push:
-    branches: [main, claude/nice-gauss-amfvjr]
+    branches: [main, claude/nice-gauss-amfvjr, claude/gracious-ramanujan-dr670l]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +27,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:demo
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
