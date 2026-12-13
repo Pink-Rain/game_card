@@ -308,9 +308,9 @@ let pointeurSuivi = false;
 
 /**
  * La position du pointeur sur la carte survolée, en variables CSS (--mx, --my en % ; --px, --py de 0 à 1) : le thème
- * s'en sert pour incliner la carte et faire glisser ses reflets et son foil. Posé une fois pour toute la page (partie,
- * Collection, éditeur de decks, atelier). Animations coupées (options) ou mouvement réduit (système) : la carte ne
- * s'incline plus (classe `sans-inclinaison` de la page), les reflets restent.
+ * s'en sert pour incliner la carte et faire glisser ses reflets et son foil. Seulement pour une carte lue en grand (la
+ * loupe, la carte de gauche en partie) : les autres ne bougent pas. Animations coupées (options) ou mouvement réduit
+ * (système) : la carte ne s'incline plus (classe `sans-inclinaison` de la page), les reflets restent.
  */
 function suivrePointeur(): void {
   if (pointeurSuivi || typeof document === 'undefined') return;
@@ -318,7 +318,8 @@ function suivrePointeur(): void {
   const reduit = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   document.addEventListener('pointermove', (e) => {
     document.documentElement.classList.toggle('sans-inclinaison', reglages().vitesseAnimations === 0 || !!reduit?.matches);
-    const c = (e.target as Element | null)?.closest?.<HTMLElement>('.carte-jeu');
+    // Seules les cartes lues en grand bougent : la loupe et la carte de gauche en partie (style.css).
+    const c = (e.target as Element | null)?.closest?.<HTMLElement>('#loupe .carte-jeu, .fente .carte-jeu');
     if (!c) return;
     const r = c.getBoundingClientRect();
     if (!r.width || !r.height) return;
